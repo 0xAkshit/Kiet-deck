@@ -1,0 +1,51 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'in.edu.kiet.deck'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "in.edu.kiet.deck"
+        minSdk 23
+        targetSdk 34
+        versionCode 1
+        versionName "1.0.0"
+
+        resValue "string", "appName", "KIET Deck"
+        resValue "string", "launchUrl", "https://kiet-deck.vercel.app/"
+        resValue "string", "hostName", "kiet-deck.vercel.app"
+    }
+
+    signingConfigs {
+        release {
+            def ksPath = System.getenv("KEYSTORE_FILE") ?: "release.keystore"
+            def ksFile = rootProject.file(ksPath)
+            if (ksFile.exists()) {
+                storeFile ksFile
+                storePassword System.getenv("KEYSTORE_PASSWORD") ?: "kietdeck123"
+                keyAlias System.getenv("KEY_ALIAS") ?: "kietdeck"
+                keyPassword System.getenv("KEY_PASSWORD") ?: "kietdeck123"
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (signingConfigs.release.storeFile != null) {
+                signingConfig signingConfigs.release
+            }
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.5.0'
+}

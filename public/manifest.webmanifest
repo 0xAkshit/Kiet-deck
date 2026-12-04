@@ -1,0 +1,33 @@
+{
+  "id": "/",
+  "name": "KIET Deck · CyberVidya Companion",
+  "short_name": "KIET Deck",
+  "description": "Attendance ledger, today's bunk advisor, timetable, leave planner, and exam results for KIET students.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#09090b",
+  "theme_color": "#ea580c",
+  "categories": ["education", "utilities"],
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

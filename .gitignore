@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.env
+*.tsbuildinfo
+android-twa/.gradle/
+android-twa/build/
+android-twa/app/build/
+android-twa/build-meta/
+android-twa/*.keystore
+android-twa/*.jks
