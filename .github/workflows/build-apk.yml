@@ -39,6 +39,7 @@ jobs:
 
           if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
             echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > android-twa/release.keystore
+            echo "generated=false" >> "$GITHUB_OUTPUT"
             echo "Using repository secret ANDROID_KEYSTORE_BASE64"
           else
             keytool -genkeypair -v \
@@ -48,6 +49,7 @@ jobs:
               -storepass "$KS_PASS" -keypass "$K_PASS" \
               -dname "CN=KIET Deck, OU=Students, O=KIET, L=Ghaziabad, ST=UP, C=IN"
             base64 -w 0 android-twa/release.keystore > android-twa/build-meta/release-keystore.b64.txt
+            echo "generated=true" >> "$GITHUB_OUTPUT"
           fi
 
           SHA256=$(keytool -list -v \
@@ -87,10 +89,17 @@ jobs:
       - name: Build signed release APK
         env:
           KEYSTORE_FILE: release.keystore
-          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD || 'kietdeck123' }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS || 'kietdeck' }}
-          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD || 'kietdeck123' }}
-        run: gradle -p android-twa assembleRelease --no-daemon
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "${ANDROID_HOME:-}" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          fi
+          export KEYSTORE_PASSWORD="${ANDROID_KEYSTORE_PASSWORD:-kietdeck123}"
+          export KEY_ALIAS="${ANDROID_KEY_ALIAS:-kietdeck}"
+          export KEY_PASSWORD="${ANDROID_KEY_PASSWORD:-kietdeck123}"
+          gradle -p android-twa assembleRelease --no-daemon
 
       - name: Prepare APK artifact
         run: cp android-twa/app/build/outputs/apk/release/app-release.apk android-twa/build-meta/kiet-deck-release.apk
@@ -105,7 +114,7 @@ jobs:
           retention-days: 30
 
       - name: Upload generated keystore backup (first-time setup)
-        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 == '' }}
+        if: steps.keystore.outputs.generated == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: kiet-deck-keystore-backup
