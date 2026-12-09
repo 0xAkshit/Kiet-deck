@@ -28,6 +28,7 @@ import {
   getCourseNote,
   parseCyberDate,
 } from '../utils/attendance';
+import { AttendanceRing } from './AttendanceRing';
 
 interface DashboardPageProps {
   userDetails: UserDetails | null;
@@ -171,11 +172,12 @@ export function DashboardPage({
         }}
       >
         <div>
-          <h1 style={{ fontSize: '1.35rem' }}>{userDetails?.fullName || 'Attendance Ledger'}</h1>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 4, fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-            <span>{userDetails?.branchShortName}</span>
-            <span>·</span>
-            <span>{userDetails?.semesterName}</span>
+          <h1 style={{ fontSize: '1.5rem' }}>{userDetails?.fullName || 'Attendance Ledger'}</h1>
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginTop: 5, fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+            {userDetails?.branchShortName && (
+              <span className="badge badge-neutral">{userDetails.branchShortName}</span>
+            )}
+            {userDetails?.semesterName && <span>{userDetails.semesterName}</span>}
             {userDetails?.admissionBatchName && (
               <>
                 <span>·</span>
@@ -195,7 +197,7 @@ export function DashboardPage({
             className="btn btn-ghost btn-sm"
             onClick={() => exportAttendanceCSV(courses, userDetails?.fullName || 'KIET_Student')}
           >
-            <Download size={13} /> CSV
+            <Download size={13} /> Export CSV
           </button>
         </div>
       </div>
@@ -203,37 +205,34 @@ export function DashboardPage({
       {/* Split Overview: Overall Metric + Today's Bunk Advisor */}
       <div className="split-hero">
         {/* Left: Overall Attendance Breakdown */}
-        <div className="panel" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 16 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
-            <div>
-              <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                {summary.hasSim ? 'Simulated Aggregate' : 'Aggregate Attendance'}
-              </div>
-              <div style={{ display: 'flex', alignItems: 'baseline', gap: '4px 10px', flexWrap: 'wrap', marginTop: 6 }}>
-                <span
-                  className="mono"
-                  style={{
-                    fontSize: '2.25rem',
-                    fontWeight: 700,
-                    lineHeight: 1,
-                    color:
-                      summary.overallPct >= 75
-                        ? 'var(--safe)'
-                        : summary.overallPct >= 65
-                          ? 'var(--warning)'
-                          : 'var(--danger)',
-                  }}
-                >
-                  {summary.overallPct.toFixed(1)}%
-                </span>
-                <span className="mono" style={{ fontSize: '0.84rem', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
-                  {summary.totalPresent}/{summary.totalHeld} lectures
-                </span>
+        <div
+          className="panel"
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            justifyContent: 'space-between',
+            gap: 18,
+            backgroundImage: 'radial-gradient(320px 180px at 100% 0%, var(--accent-soft), transparent 70%)',
+          }}
+        >
+          <div className="hero-metrics-row">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 16, minWidth: 0, flex: 1 }}>
+              <AttendanceRing percentage={summary.overallPct} size={96} strokeWidth={8} label="Overall" />
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+                  {summary.hasSim ? 'Simulated Aggregate' : 'Aggregate Attendance'}
+                </div>
+                <div className="mono" style={{ fontSize: '0.92rem', fontWeight: 600, marginTop: 6, color: 'var(--text-primary)' }}>
+                  {summary.totalPresent} <span style={{ color: 'var(--text-muted)', fontWeight: 500 }}>/ {summary.totalHeld} lectures</span>
+                </div>
+                <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: 4 }}>
+                  {summary.overallStats.message}
+                </div>
               </div>
             </div>
 
-            <span className={`badge ${summary.riskCount === 0 ? 'badge-safe' : 'badge-warning'}`} style={{ whiteSpace: 'nowrap', flexShrink: 0 }}>
-              {summary.safeCount}/{courses.length} above target
+            <span className={`badge ${summary.riskCount === 0 ? 'badge-safe' : 'badge-warning'}`} style={{ whiteSpace: 'nowrap', flexShrink: 0, alignSelf: 'flex-start' }}>
+              {summary.safeCount}/{courses.length} on track
             </span>
           </div>
 
@@ -260,13 +259,13 @@ export function DashboardPage({
                   bottom: 0,
                   width: 2,
                   background: 'var(--text-primary)',
-                  opacity: 0.45,
+                  opacity: 0.5,
                 }}
               />
             </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.76rem', color: 'var(--text-muted)', marginTop: 8 }}>
-              <span>{summary.overallStats.message}</span>
-              <span className="mono">75% threshold</span>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.73rem', color: 'var(--text-muted)', marginTop: 7 }}>
+              <span>{summary.overallStats.eligibilityLabel}</span>
+              <span className="mono">75% target line</span>
             </div>
           </div>
 
@@ -275,22 +274,20 @@ export function DashboardPage({
               display: 'grid',
               gridTemplateColumns: 'repeat(3, 1fr)',
               gap: 10,
-              paddingTop: 12,
-              borderTop: '1px solid var(--border)',
             }}
           >
-            <div>
-              <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Eligible (≥75%)</div>
-              <div className="mono" style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--safe)' }}>
+            <div className="stat-tile">
+              <div style={{ fontSize: '0.71rem', color: 'var(--text-muted)', fontWeight: 600 }}>Eligible ≥75%</div>
+              <div className="display-num" style={{ fontSize: '1.2rem', fontWeight: 800, color: 'var(--safe)', marginTop: 2 }}>
                 {courses.filter((c) => {
                   const d = c.studentCourseCompDetails?.[0];
                   return d && (d.presentLecture / Math.max(1, d.totalLecture)) * 100 >= 75;
                 }).length}
               </div>
             </div>
-            <div>
-              <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Condone (65-75%)</div>
-              <div className="mono" style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--warning)' }}>
+            <div className="stat-tile">
+              <div style={{ fontSize: '0.71rem', color: 'var(--text-muted)', fontWeight: 600 }}>Condone 65–75%</div>
+              <div className="display-num" style={{ fontSize: '1.2rem', fontWeight: 800, color: 'var(--warning)', marginTop: 2 }}>
                 {courses.filter((c) => {
                   const d = c.studentCourseCompDetails?.[0];
                   if (!d || d.totalLecture === 0) return false;
@@ -299,9 +296,9 @@ export function DashboardPage({
                 }).length}
               </div>
             </div>
-            <div>
-              <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Detain Risk (&lt;65%)</div>
-              <div className="mono" style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--danger)' }}>
+            <div className="stat-tile">
+              <div style={{ fontSize: '0.71rem', color: 'var(--text-muted)', fontWeight: 600 }}>At Risk &lt;65%</div>
+              <div className="display-num" style={{ fontSize: '1.2rem', fontWeight: 800, color: 'var(--danger)', marginTop: 2 }}>
                 {courses.filter((c) => {
                   const d = c.studentCourseCompDetails?.[0];
                   return d && d.totalLecture > 0 && (d.presentLecture / d.totalLecture) * 100 < 65;
@@ -312,18 +309,32 @@ export function DashboardPage({
         </div>
 
         {/* Right: Today's Bunk Advisor */}
-        <div className="panel" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <div className="panel" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+            <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em' }}>
               Today’s Bunk Advisor
             </div>
-            <span className="mono" style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
-              {todayAdvisor.length} {todayAdvisor.length === 1 ? 'class' : 'classes'} today
+            <span className="badge badge-neutral mono">
+              {todayAdvisor.length} {todayAdvisor.length === 1 ? 'class' : 'classes'}
             </span>
           </div>
 
           {todayAdvisor.length === 0 ? (
-            <div style={{ padding: '24px 0', color: 'var(--text-muted)', fontSize: '0.85rem' }}>
+            <div
+              style={{
+                flex: 1,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                padding: '28px 16px',
+                borderRadius: 12,
+                background: 'var(--bg-elevated)',
+                border: '1px dashed var(--border-strong)',
+                color: 'var(--text-muted)',
+                fontSize: '0.85rem',
+                textAlign: 'center',
+              }}
+            >
               No classes scheduled today. Good day to catch up or relax.
             </div>
           ) : (
@@ -331,23 +342,26 @@ export function DashboardPage({
               {todayAdvisor.map((item, idx) => (
                 <div
                   key={`${item.event.courseCode}-${idx}`}
+                  className="stagger-item"
                   style={{
+                    ['--i' as string]: Math.min(idx, 7),
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'space-between',
                     gap: 10,
-                    padding: '8px 10px',
-                    borderRadius: 8,
+                    padding: '9px 12px',
+                    borderRadius: 10,
                     background: 'var(--bg-elevated)',
                     border: '1px solid var(--border)',
+                    borderLeft: `3px solid ${item.canSkip ? 'var(--safe)' : 'var(--danger)'}`,
                   }}
                 >
                   <div style={{ minWidth: 0, flex: 1 }}>
                     <div style={{ display: 'flex', alignItems: 'baseline', gap: 7, flexWrap: 'wrap' }}>
-                      <span className="mono" style={{ fontSize: '0.73rem', fontWeight: 600, color: 'var(--accent)', whiteSpace: 'nowrap', flexShrink: 0 }}>
+                      <span className="mono" style={{ fontSize: '0.73rem', fontWeight: 700, color: 'var(--accent)', whiteSpace: 'nowrap', flexShrink: 0 }}>
                         {formatTime12(parseCyberDate(item.event.start))}
                       </span>
-                      <span style={{ fontWeight: 600, fontSize: '0.85rem', lineHeight: 1.3 }}>
+                      <span style={{ fontWeight: 600, fontSize: '0.86rem', lineHeight: 1.3 }}>
                         {item.event.courseName}
                       </span>
                     </div>
@@ -374,29 +388,24 @@ export function DashboardPage({
           <div className="search-wrap">
             <Search
               size={14}
-              style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }}
+              style={{ position: 'absolute', left: 11, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }}
             />
             <input
               className="input"
-              style={{ paddingLeft: 32, paddingTop: 7, paddingBottom: 7 }}
+              style={{ paddingLeft: 33, paddingTop: 7, paddingBottom: 7 }}
               placeholder="Filter subjects or code..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
           </div>
 
-          <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+          <div className="segmented">
             {(['all', 'safe', 'warning', 'danger'] as const).map((id) => (
               <button
                 key={id}
                 onClick={() => setFilter(id)}
-                className="btn btn-sm"
-                style={{
-                  background: filter === id ? 'var(--bg-subtle)' : 'var(--bg-surface)',
-                  color: filter === id ? 'var(--text-primary)' : 'var(--text-muted)',
-                  borderColor: 'var(--border)',
-                  textTransform: 'capitalize',
-                }}
+                className={`segmented-btn ${filter === id ? 'active' : ''}`}
+                style={{ textTransform: 'capitalize' }}
               >
                 {id}
               </button>
@@ -404,26 +413,16 @@ export function DashboardPage({
           </div>
         </div>
 
-        <div style={{ display: 'inline-flex', padding: 2, borderRadius: 7, background: 'var(--bg-subtle)', alignSelf: 'flex-start' }}>
+        <div className="segmented" style={{ alignSelf: 'flex-start' }}>
           <button
-            className="btn btn-sm"
+            className={`segmented-btn ${viewMode === 'table' ? 'active' : ''}`}
             onClick={() => setViewMode('table')}
-            style={{
-              background: viewMode === 'table' ? 'var(--bg-surface)' : 'transparent',
-              color: viewMode === 'table' ? 'var(--text-primary)' : 'var(--text-muted)',
-              boxShadow: viewMode === 'table' ? 'var(--shadow-sm)' : 'none',
-            }}
           >
             <List size={14} /> Ledger
           </button>
           <button
-            className="btn btn-sm"
+            className={`segmented-btn ${viewMode === 'cards' ? 'active' : ''}`}
             onClick={() => setViewMode('cards')}
-            style={{
-              background: viewMode === 'cards' ? 'var(--bg-surface)' : 'transparent',
-              color: viewMode === 'cards' ? 'var(--text-primary)' : 'var(--text-muted)',
-              boxShadow: viewMode === 'cards' ? 'var(--shadow-sm)' : 'none',
-            }}
           >
             <LayoutGrid size={14} /> Cards
           </button>
@@ -560,7 +559,7 @@ export function DashboardPage({
         </div>
       ) : (
         <div className="courses-grid">
-          {filteredCourses.map((course) => {
+          {filteredCourses.map((course, idx) => {
             const detail = course.studentCourseCompDetails?.[0];
             if (!detail) return null;
 
@@ -569,6 +568,7 @@ export function DashboardPage({
             const total = (detail.totalLecture || 0) + (offset?.total || 0);
             const target = targets[course.courseId] || 75;
             const stats = getAttendanceStats(present, total, target);
+            const hasNote = Boolean(getCourseNote(course.courseId));
             const color =
               stats.status === 'safe'
                 ? 'var(--safe)'
@@ -577,11 +577,22 @@ export function DashboardPage({
                   : 'var(--danger)';
 
             return (
-              <div key={course.courseId} className="panel" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div
+                key={course.courseId}
+                className="panel panel-interactive stagger-item"
+                style={{
+                  ['--i' as string]: Math.min(idx, 8),
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 12,
+                  borderTop: `3px solid ${color}`,
+                }}
+              >
                 <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}>
                   <div style={{ minWidth: 0 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 5 }}>
                       <span className="badge badge-neutral mono">{course.courseCode}</span>
+                      {hasNote && <StickyNote size={12} style={{ color: 'var(--accent)' }} />}
                       {offset && (
                         <span className="badge badge-accent mono">
                           +{offset.present}/{offset.total}
@@ -589,20 +600,20 @@ export function DashboardPage({
                       )}
                     </div>
                     <h3
-                      style={{ fontSize: '0.98rem', cursor: 'pointer' }}
+                      style={{ fontSize: '1.02rem', cursor: 'pointer', lineHeight: 1.3 }}
                       onClick={() => onSelectCourse(course)}
                     >
                       {course.courseName}
                     </h3>
-                    <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginTop: 2 }}>
+                    <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginTop: 3 }}>
                       {detail.courseCompFacultyName}
                     </div>
                   </div>
                   <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                    <div className="mono" style={{ fontSize: '1.3rem', fontWeight: 700, color }}>
+                    <div className="display-num" style={{ fontSize: '1.45rem', fontWeight: 800, color, lineHeight: 1 }}>
                       {stats.percentage.toFixed(1)}%
                     </div>
-                    <div className="mono" style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                    <div className="mono" style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: 4 }}>
                       {present}/{total}
                     </div>
                   </div>
@@ -622,7 +633,7 @@ export function DashboardPage({
                     display: 'flex',
                     justifyContent: 'space-between',
                     alignItems: 'center',
-                    paddingTop: 10,
+                    paddingTop: 11,
                     borderTop: '1px solid var(--border)',
                     marginTop: 'auto',
                   }}

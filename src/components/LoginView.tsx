@@ -251,57 +251,76 @@ export function LoginView({ onAuthenticated, sessionNotice, onOpenLegal }: Login
   };
 
   return (
-    <div
-      style={{
-        minHeight: '100vh',
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: '24px 16px',
-        background: 'var(--bg-canvas)',
-      }}
-    >
-      <div style={{ width: '100%', maxWidth: 420 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 22 }}>
-          <div className="brand-badge">K/</div>
-          <div>
-            <div style={{ fontWeight: 700, fontSize: '1.05rem', letterSpacing: '-0.02em' }}>
-              KIET Deck
+    <div className="login-canvas">
+      <div className="view-enter" style={{ width: '100%', maxWidth: 430 }}>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 10,
+            marginBottom: 20,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 11 }}>
+            <div className="brand-badge" style={{ width: 34, height: 34, fontSize: '0.84rem' }}>
+              K/
             </div>
-            <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
-              kiet.cybervidya.net · Student Companion
+            <div>
+              <div
+                style={{
+                  fontFamily: "'Outfit', sans-serif",
+                  fontWeight: 700,
+                  fontSize: '1.12rem',
+                  letterSpacing: '-0.025em',
+                }}
+              >
+                KIET Deck
+              </div>
+              <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+                kiet.cybervidya.net · Student Companion
+              </div>
             </div>
           </div>
+
+          <span className="badge badge-accent mono" style={{ fontSize: '0.68rem' }}>
+            v1.0
+          </span>
         </div>
 
-        <div className="panel" style={{ padding: 24 }}>
-          <div style={{ marginBottom: 18 }}>
-            <h1 style={{ fontSize: '1.25rem' }}>
+        <div className="login-card">
+          <div style={{ marginBottom: 20 }}>
+            <h1 style={{ fontSize: '1.38rem', lineHeight: 1.2 }}>
               {otpStep ? 'Enter Verification OTP' : 'Sign in to CyberVidya'}
             </h1>
-            <p style={{ color: 'var(--text-muted)', margin: '4px 0 0', fontSize: '0.84rem' }}>
+            <p style={{ color: 'var(--text-muted)', margin: '5px 0 0', fontSize: '0.84rem', lineHeight: 1.45 }}>
               {otpStep
                 ? maskEmail
                   ? `Enter the 6-digit OTP sent to ${maskEmail}.`
                   : 'One-time code sent to your registered KIET email.'
-                : 'Attendance ledger, today’s bunk advisor, timetable & results.'}
+                : 'Attendance ledger, today’s bunk advisor, timetable & results in one place.'}
             </p>
           </div>
 
           {(error || sessionNotice || infoMsg) && (
             <div
+              className="view-enter"
               style={{
-                padding: '9px 12px',
-                borderRadius: 6,
+                padding: '10px 12px',
+                borderRadius: 10,
                 background: error ? 'var(--danger-soft)' : 'var(--warning-soft)',
+                border: `1px solid ${error ? 'rgba(220, 38, 38, 0.25)' : 'rgba(217, 119, 6, 0.25)'}`,
                 color: error ? 'var(--danger)' : 'var(--warning)',
                 fontSize: '0.82rem',
                 fontWeight: 500,
-                marginBottom: 14,
+                marginBottom: 16,
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
               }}
             >
-              {error || infoMsg || sessionNotice}
+              {gmailPolling && !error && <span className="live-dot" style={{ background: 'var(--warning)', flexShrink: 0 }} />}
+              <span>{error || infoMsg || sessionNotice}</span>
             </div>
           )}
 

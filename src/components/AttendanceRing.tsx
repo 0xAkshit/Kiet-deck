@@ -8,8 +8,8 @@ interface AttendanceRingProps {
 
 export function AttendanceRing({
   percentage,
-  size = 112,
-  strokeWidth = 10,
+  size = 108,
+  strokeWidth = 9,
   color,
   label,
 }: AttendanceRingProps) {
@@ -24,7 +24,11 @@ export function AttendanceRing({
 
   return (
     <div style={{ position: 'relative', width: size, height: size, flexShrink: 0 }}>
-      <svg width={size} height={size} style={{ transform: 'rotate(-90deg)' }}>
+      <svg
+        width={size}
+        height={size}
+        style={{ transform: 'rotate(-90deg)', overflow: 'visible' }}
+      >
         <circle
           cx={size / 2}
           cy={size / 2}
@@ -43,7 +47,10 @@ export function AttendanceRing({
           strokeLinecap="round"
           strokeDasharray={circumference}
           strokeDashoffset={offset}
-          style={{ transition: 'stroke-dashoffset 0.6s cubic-bezier(0.22, 1, 0.36, 1)' }}
+          style={{
+            transition: 'stroke-dashoffset 650ms cubic-bezier(0.23, 1, 0.32, 1), stroke 220ms ease',
+            filter: `drop-shadow(0 2px 6px color-mix(in srgb, ${autoColor} 32%, transparent))`,
+          }}
         />
       </svg>
       <div
@@ -56,11 +63,23 @@ export function AttendanceRing({
           justifyContent: 'center',
         }}
       >
-        <span style={{ fontSize: size * 0.21, fontWeight: 800, lineHeight: 1.1 }}>
+        <span
+          className="display-num"
+          style={{ fontSize: size * 0.22, fontWeight: 800, lineHeight: 1.05, color: autoColor }}
+        >
           {clamped.toFixed(1)}%
         </span>
         {label && (
-          <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontWeight: 600, marginTop: 2 }}>
+          <span
+            style={{
+              fontSize: '0.66rem',
+              color: 'var(--text-muted)',
+              fontWeight: 600,
+              marginTop: 2,
+              textTransform: 'uppercase',
+              letterSpacing: '0.04em',
+            }}
+          >
             {label}
           </span>
         )}

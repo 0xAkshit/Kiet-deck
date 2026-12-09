@@ -128,8 +128,8 @@ export function TripPlannerPage({ courses, schedule, targets }: TripPlannerPageP
     <div style={{ display: 'grid', gap: 18 }}>
       <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
         <div>
-          <h1 style={{ fontSize: '1.35rem' }}>Leave & Trip Impact Planner</h1>
-          <p style={{ color: 'var(--text-muted)', margin: '3px 0 0', fontSize: '0.84rem' }}>
+          <h1 style={{ fontSize: '1.5rem' }}>Leave & Trip Impact Planner</h1>
+          <p style={{ color: 'var(--text-muted)', margin: '4px 0 0', fontSize: '0.84rem' }}>
             Select date range to compute exact lecture losses and recovery classes.
           </p>
         </div>
@@ -177,16 +177,19 @@ export function TripPlannerPage({ courses, schedule, targets }: TripPlannerPageP
               <button
                 key={d.toISOString()}
                 onClick={() => handleDayClick(d)}
+                className="btn"
                 style={{
-                  padding: '9px 6px',
-                  borderRadius: 8,
+                  display: 'block',
+                  padding: '10px 6px',
+                  borderRadius: 10,
                   border: `1px solid ${isSelected ? 'var(--accent)' : inRange ? 'var(--accent)' : 'var(--border)'}`,
                   background: isSelected
-                    ? 'var(--accent-solid)'
+                    ? 'linear-gradient(180deg, var(--accent-solid), var(--accent-hover))'
                     : inRange
                       ? 'var(--accent-soft)'
                       : 'var(--bg-elevated)',
                   color: isSelected ? '#fff' : 'var(--text-primary)',
+                  boxShadow: isSelected ? '0 4px 12px -2px rgba(234, 88, 12, 0.3)' : 'none',
                   cursor: 'pointer',
                   textAlign: 'center',
                 }}
@@ -243,7 +246,7 @@ export function TripPlannerPage({ courses, schedule, targets }: TripPlannerPageP
       </div>
 
       <div className="courses-grid">
-        {projections.map((item) => {
+        {projections.map((item, idx) => {
           const drop = item.currentPct - item.projectedPct;
           const color =
             item.projectedPct >= item.target
@@ -253,7 +256,16 @@ export function TripPlannerPage({ courses, schedule, targets }: TripPlannerPageP
                 : 'var(--danger)';
 
           return (
-            <div key={item.course.courseId} className="panel" style={{ display: 'grid', gap: 10 }}>
+            <div
+              key={item.course.courseId}
+              className="panel panel-interactive stagger-item"
+              style={{
+                ['--i' as string]: Math.min(idx, 8),
+                display: 'grid',
+                gap: 10,
+                borderTop: `3px solid ${color}`,
+              }}
+            >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
                 <div>
                   <span className="badge badge-neutral mono">{item.course.courseCode}</span>

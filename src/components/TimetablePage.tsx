@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { CalendarDays, Clock, Columns, List, MapPin, Radio, User2 } from 'lucide-react';
+import { CalendarDays, Clock, Columns, List, MapPin, User2 } from 'lucide-react';
 import { TimetableEvent } from '../types';
 import { formatTime12, getNextClassStatus, isSameDay, parseCyberDate } from '../utils/attendance';
 
@@ -41,32 +41,22 @@ export function TimetablePage({ schedule }: TimetablePageProps) {
     <div style={{ display: 'grid', gap: 18 }}>
       <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
         <div>
-          <h1 style={{ fontSize: '1.35rem' }}>Weekly Timetable</h1>
-          <p style={{ color: 'var(--text-muted)', margin: '3px 0 0', fontSize: '0.84rem' }}>
+          <h1 style={{ fontSize: '1.5rem' }}>Weekly Timetable</h1>
+          <p style={{ color: 'var(--text-muted)', margin: '4px 0 0', fontSize: '0.84rem' }}>
             Synced 7-day class schedule from CyberVidya.
           </p>
         </div>
 
-        <div style={{ display: 'inline-flex', padding: 2, borderRadius: 7, background: 'var(--bg-subtle)' }}>
+        <div className="segmented">
           <button
-            className="btn btn-sm"
+            className={`segmented-btn ${viewMode === 'day' ? 'active' : ''}`}
             onClick={() => setViewMode('day')}
-            style={{
-              background: viewMode === 'day' ? 'var(--bg-surface)' : 'transparent',
-              color: viewMode === 'day' ? 'var(--text-primary)' : 'var(--text-muted)',
-              boxShadow: viewMode === 'day' ? 'var(--shadow-sm)' : 'none',
-            }}
           >
             <List size={14} /> Day View
           </button>
           <button
-            className="btn btn-sm"
+            className={`segmented-btn ${viewMode === 'week' ? 'active' : ''}`}
             onClick={() => setViewMode('week')}
-            style={{
-              background: viewMode === 'week' ? 'var(--bg-surface)' : 'transparent',
-              color: viewMode === 'week' ? 'var(--text-primary)' : 'var(--text-muted)',
-              boxShadow: viewMode === 'week' ? 'var(--shadow-sm)' : 'none',
-            }}
           >
             <Columns size={14} /> Week Matrix
           </button>
@@ -145,7 +135,7 @@ export function TimetablePage({ schedule }: TimetablePageProps) {
                 <button
                   key={d.toISOString()}
                   onClick={() => setSelectedDayIdx(idx)}
-                  className="panel"
+                  className="panel panel-interactive"
                   style={{
                     padding: '10px 8px',
                     cursor: 'pointer',
@@ -192,7 +182,7 @@ export function TimetablePage({ schedule }: TimetablePageProps) {
               </p>
             </div>
           ) : (
-            <div style={{ display: 'grid', gap: 10 }}>
+            <div key={selectedDay.toISOString()} className="view-enter" style={{ display: 'grid', gap: 10 }}>
               {dayEvents.map((ev, i) => {
                 const start = parseCyberDate(ev.start);
                 const end = parseCyberDate(ev.end);
@@ -202,8 +192,9 @@ export function TimetablePage({ schedule }: TimetablePageProps) {
                 return (
                   <div
                     key={`${ev.courseCode}-${ev.start}-${i}`}
-                    className="panel timetable-row"
+                    className="panel panel-interactive timetable-row stagger-item"
                     style={{
+                      ['--i' as string]: Math.min(i, 7),
                       borderLeft: `3px solid ${isLive ? 'var(--safe)' : status === 'done' ? 'var(--border-strong)' : 'var(--accent)'}`,
                       opacity: status === 'done' ? 0.68 : 1,
                     }}
@@ -223,7 +214,7 @@ export function TimetablePage({ schedule }: TimetablePageProps) {
                         {ev.courseCode && <span className="badge badge-neutral mono">{ev.courseCode}</span>}
                         {isLive && (
                           <span className="badge badge-safe">
-                            <Radio size={11} /> LIVE
+                            <span className="live-dot" /> LIVE
                           </span>
                         )}
                         {status === 'done' && <span className="badge badge-neutral">Done</span>}

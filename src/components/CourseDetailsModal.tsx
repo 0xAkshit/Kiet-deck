@@ -3,6 +3,7 @@ import { Calendar, CheckCircle2, Clock, StickyNote, Target, X, XCircle } from 'l
 import { Lecture, RegisteredCourse } from '../types';
 import { getLectureWiseAttendance } from '../services/api';
 import { getAttendanceStats, getCourseNote, saveCourseNote } from '../utils/attendance';
+import { AttendanceRing } from './AttendanceRing';
 
 interface CourseDetailsModalProps {
   course: RegisteredCourse;
@@ -56,6 +57,14 @@ export function CourseDetailsModal({
     };
   }, [course, detail]);
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
   const filtered = lectures.filter((l) => {
     if (filter === 'ALL') return true;
     return l.attendance === filter;
@@ -82,31 +91,45 @@ export function CourseDetailsModal({
         aria-label={course.courseName}
         onClick={(e) => e.stopPropagation()}
       >
+        {/* Mobile sheet grip */}
+        <div className="sheet-grip-wrap">
+          <div
+            style={{
+              width: 36,
+              height: 4,
+              borderRadius: 999,
+              background: 'var(--border-strong)',
+            }}
+          />
+        </div>
+
         {/* Header */}
         <div
           style={{
             padding: '14px 16px',
             borderBottom: '1px solid var(--border)',
             display: 'flex',
-            alignItems: 'flex-start',
+            alignItems: 'center',
             justifyContent: 'space-between',
             gap: 12,
           }}
         >
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6, flexWrap: 'wrap' }}>
-              <span className="badge badge-neutral mono">{course.courseCode}</span>
-              <span className={`badge badge-${stats.status} mono`}>{stats.percentage.toFixed(1)}%</span>
-              <span className="badge badge-neutral">{stats.eligibilityLabel}</span>
-            </div>
-            <h3 style={{ fontSize: '1.08rem', lineHeight: 1.3 }}>{course.courseName}</h3>
-            {detail?.courseCompFacultyName && (
-              <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginTop: 3 }}>
-                {detail.courseCompFacultyName}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0, flex: 1 }}>
+            <AttendanceRing percentage={stats.percentage} size={56} strokeWidth={5} />
+            <div style={{ minWidth: 0 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4, flexWrap: 'wrap' }}>
+                <span className="badge badge-neutral mono">{course.courseCode}</span>
+                <span className="badge badge-neutral">{stats.eligibilityLabel}</span>
               </div>
-            )}
+              <h3 style={{ fontSize: '1.06rem', lineHeight: 1.25 }}>{course.courseName}</h3>
+              {detail?.courseCompFacultyName && (
+                <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: 2 }}>
+                  {detail.courseCompFacultyName}
+                </div>
+              )}
+            </div>
           </div>
-          <button className="btn btn-ghost btn-sm" onClick={onClose} aria-label="Close" style={{ flexShrink: 0 }}>
+          <button className="btn btn-ghost btn-sm" onClick={onClose} aria-label="Close" style={{ flexShrink: 0, alignSelf: 'flex-start' }}>
             <X size={16} />
           </button>
         </div>
@@ -185,17 +208,12 @@ export function CourseDetailsModal({
             gap: 10,
           }}
         >
-          <div style={{ display: 'flex', gap: 6 }}>
+          <div className="segmented">
             {(['ALL', 'PRESENT', 'ABSENT'] as const).map((tab) => (
               <button
                 key={tab}
                 onClick={() => setFilter(tab)}
-                className="btn btn-sm"
-                style={{
-                  background: filter === tab ? 'var(--bg-subtle)' : 'transparent',
-                  color: filter === tab ? 'var(--text-primary)' : 'var(--text-muted)',
-                  borderColor: 'var(--border)',
-                }}
+                className={`segmented-btn ${filter === tab ? 'active' : ''}`}
               >
                 {tab === 'ALL'
                   ? `All (${lectures.length})`
@@ -229,8 +247,10 @@ export function CourseDetailsModal({
         {/* Lecture List */}
         <div style={{ padding: '12px 16px 20px', overflowY: 'auto', display: 'grid', gap: 8 }}>
           {loading ? (
-            <div style={{ textAlign: 'center', padding: 32, color: 'var(--text-muted)' }}>
-              Loading lecture log...
+            <div style={{ display: 'grid', gap: 8 }}>
+              {[0, 1, 2, 3].map((k) => (
+                <div key={k} className="skeleton" style={{ height: 56, borderRadius: 10 }} />
+              ))}
             </div>
           ) : filtered.length === 0 ? (
             <div style={{ textAlign: 'center', padding: 32, color: 'var(--text-muted)' }}>
@@ -251,13 +271,15 @@ export function CourseDetailsModal({
               return (
                 <div
                   key={`${lec.planLecDate}-${idx}`}
+                  className="stagger-item"
                   style={{
+                    ['--i' as string]: Math.min(idx, 8),
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'space-between',
                     gap: 10,
                     padding: '10px 12px',
-                    borderRadius: 8,
+                    borderRadius: 10,
                     background: 'var(--bg-elevated)',
                     border: '1px solid var(--border)',
                   }}

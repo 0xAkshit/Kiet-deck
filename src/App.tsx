@@ -268,10 +268,10 @@ function AppContent() {
       <header className="navbar">
         <div className="navbar-inner">
           <div className="navbar-left">
-            <div
+            <button
+              type="button"
               className="brand-mark"
               onClick={() => handleTabChange('dashboard')}
-              style={{ cursor: 'pointer' }}
             >
               <div className="brand-badge">K/</div>
               <span>KIET Deck</span>
@@ -289,7 +289,7 @@ function AppContent() {
                   CACHED
                 </span>
               )}
-            </div>
+            </button>
 
             <nav className="top-tabs">
               {navItems.map((item) => (
@@ -306,20 +306,17 @@ function AppContent() {
           </div>
 
           <div className="navbar-actions">
-            <div className="accent-dots">
+            <div className="accent-dots" aria-label="Accent color">
               {accents.map((a) => (
                 <button
                   key={a.id}
+                  type="button"
+                  className="accent-dot"
                   title={`Accent: ${a.label}`}
                   onClick={() => setAccent(a.id)}
                   style={{
-                    width: 13,
-                    height: 13,
-                    borderRadius: 999,
                     background: a.color,
-                    border: accent === a.id ? '2px solid var(--text-primary)' : '2px solid transparent',
-                    cursor: 'pointer',
-                    padding: 0,
+                    borderColor: accent === a.id ? 'var(--text-primary)' : 'transparent',
                   }}
                 />
               ))}
@@ -404,11 +401,46 @@ function AppContent() {
         )}
 
         {loading ? (
-          <div className="panel" style={{ textAlign: 'center', padding: 56, color: 'var(--text-muted)' }}>
-            Syncing with CyberVidya...
+          <div style={{ display: 'grid', gap: 18 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
+              <div style={{ display: 'grid', gap: 8 }}>
+                <div className="skeleton" style={{ width: 220, height: 24 }} />
+                <div className="skeleton" style={{ width: 160, height: 14 }} />
+              </div>
+              <div className="skeleton" style={{ width: 76, height: 32 }} />
+            </div>
+            <div className="split-hero">
+              <div className="panel" style={{ display: 'grid', gap: 16 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 18 }}>
+                  <div className="skeleton" style={{ width: 104, height: 104, borderRadius: 999 }} />
+                  <div style={{ flex: 1, display: 'grid', gap: 10 }}>
+                    <div className="skeleton" style={{ width: '55%', height: 14 }} />
+                    <div className="skeleton" style={{ width: '80%', height: 28 }} />
+                    <div className="skeleton" style={{ width: '65%', height: 14 }} />
+                  </div>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
+                  <div className="skeleton" style={{ height: 54, borderRadius: 12 }} />
+                  <div className="skeleton" style={{ height: 54, borderRadius: 12 }} />
+                  <div className="skeleton" style={{ height: 54, borderRadius: 12 }} />
+                </div>
+              </div>
+              <div className="panel" style={{ display: 'grid', gap: 10 }}>
+                <div className="skeleton" style={{ width: 140, height: 14 }} />
+                <div className="skeleton" style={{ height: 54, borderRadius: 10 }} />
+                <div className="skeleton" style={{ height: 54, borderRadius: 10 }} />
+                <div className="skeleton" style={{ height: 54, borderRadius: 10 }} />
+              </div>
+            </div>
+            <div className="panel" style={{ display: 'grid', gap: 12 }}>
+              <div className="skeleton" style={{ height: 40, borderRadius: 10 }} />
+              <div className="skeleton" style={{ height: 48, borderRadius: 10 }} />
+              <div className="skeleton" style={{ height: 48, borderRadius: 10 }} />
+              <div className="skeleton" style={{ height: 48, borderRadius: 10 }} />
+            </div>
           </div>
         ) : (
-          <>
+          <div key={activeTab} className="view-enter">
             {activeTab === 'dashboard' && (
               <DashboardPage
                 userDetails={userDetails}
@@ -425,7 +457,7 @@ function AppContent() {
               <TripPlannerPage courses={courses} schedule={schedule} targets={targets} />
             )}
             {activeTab === 'exams' && <ExamsPage studentId={studentId} />}
-          </>
+          </div>
         )}
       </main>
 

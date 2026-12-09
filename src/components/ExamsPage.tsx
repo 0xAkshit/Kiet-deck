@@ -123,21 +123,13 @@ export function ExamsPage({ studentId }: ExamsPageProps) {
     <div style={{ display: 'grid', gap: 18 }}>
       <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
         <div>
-          <h1 style={{ fontSize: '1.35rem' }}>Exams, Results & Hall Tickets</h1>
-          <p style={{ color: 'var(--text-muted)', margin: '3px 0 0', fontSize: '0.84rem' }}>
+          <h1 style={{ fontSize: '1.5rem' }}>Exams, Results & Hall Tickets</h1>
+          <p style={{ color: 'var(--text-muted)', margin: '4px 0 0', fontSize: '0.84rem' }}>
             Exam datesheet, semester SGPA breakdown, CGPA target calculator, and admit cards.
           </p>
         </div>
 
-        <div
-          style={{
-            display: 'inline-flex',
-            padding: 2,
-            borderRadius: 7,
-            background: 'var(--bg-subtle)',
-            gap: 2,
-          }}
-        >
+        <div className="segmented">
           {(
             [
               { id: 'schedule', label: 'Datesheet' },
@@ -148,12 +140,7 @@ export function ExamsPage({ studentId }: ExamsPageProps) {
             <button
               key={t.id}
               onClick={() => setSubTab(t.id)}
-              className="btn btn-sm"
-              style={{
-                background: subTab === t.id ? 'var(--bg-surface)' : 'transparent',
-                color: subTab === t.id ? 'var(--text-primary)' : 'var(--text-muted)',
-                boxShadow: subTab === t.id ? 'var(--shadow-sm)' : 'none',
-              }}
+              className={`segmented-btn ${subTab === t.id ? 'active' : ''}`}
             >
               {t.label}
             </button>
@@ -163,8 +150,10 @@ export function ExamsPage({ studentId }: ExamsPageProps) {
 
       {subTab === 'schedule' && (
         loadingExams ? (
-          <div className="panel" style={{ textAlign: 'center', padding: 36, color: 'var(--text-muted)' }}>
-            Loading datesheet...
+          <div className="courses-grid">
+            {[0, 1, 2].map((k) => (
+              <div key={k} className="skeleton" style={{ height: 150, borderRadius: 16 }} />
+            ))}
           </div>
         ) : exams.length === 0 ? (
           <div className="panel" style={{ textAlign: 'center', padding: 44 }}>
@@ -172,11 +161,15 @@ export function ExamsPage({ studentId }: ExamsPageProps) {
             <h3>No Exams Scheduled</h3>
           </div>
         ) : (
-          <div className="courses-grid">
+          <div className="courses-grid view-enter">
             {exams.map((ex, idx) => {
               const days = daysUntil(ex.strExamDate);
               return (
-                <div key={`${ex.courseCode}-${idx}`} className="panel" style={{ display: 'grid', gap: 8 }}>
+                <div
+                  key={`${ex.courseCode}-${idx}`}
+                  className="panel panel-interactive stagger-item"
+                  style={{ ['--i' as string]: Math.min(idx, 8), display: 'grid', gap: 8 }}
+                >
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                     <span className="badge badge-neutral mono">{ex.courseCode}</span>
                     {days !== null && days >= 0 && (
@@ -217,8 +210,13 @@ export function ExamsPage({ studentId }: ExamsPageProps) {
 
       {subTab === 'results' && (
         loadingScores ? (
-          <div className="panel" style={{ textAlign: 'center', padding: 36, color: 'var(--text-muted)' }}>
-            Loading results...
+          <div style={{ display: 'grid', gap: 14 }}>
+            <div className="two-col-grid">
+              <div className="skeleton" style={{ height: 220, borderRadius: 16 }} />
+              <div className="skeleton" style={{ height: 220, borderRadius: 16 }} />
+            </div>
+            <div className="skeleton" style={{ height: 64, borderRadius: 14 }} />
+            <div className="skeleton" style={{ height: 64, borderRadius: 14 }} />
           </div>
         ) : !scores || !scores.studentSemesterWiseMarksDetailsList?.length ? (
           <div className="panel" style={{ textAlign: 'center', padding: 44 }}>
@@ -226,7 +224,7 @@ export function ExamsPage({ studentId }: ExamsPageProps) {
             <h3>No Results Published Yet</h3>
           </div>
         ) : (
-          <div style={{ display: 'grid', gap: 16 }}>
+          <div className="view-enter" style={{ display: 'grid', gap: 16 }}>
             <div className="two-col-grid">
               <div className="panel" style={{ display: 'grid', gap: 12 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -234,7 +232,7 @@ export function ExamsPage({ studentId }: ExamsPageProps) {
                     <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 600, textTransform: 'uppercase' }}>
                       Cumulative GPA
                     </div>
-                    <div className="mono" style={{ fontSize: '2rem', fontWeight: 700, color: 'var(--accent)' }}>
+                    <div className="display-num" style={{ fontSize: '2.2rem', fontWeight: 800, color: 'var(--accent)', lineHeight: 1.05, marginTop: 4 }}>
                       {scores.cgpa.toFixed(2)}
                     </div>
                   </div>
@@ -242,7 +240,7 @@ export function ExamsPage({ studentId }: ExamsPageProps) {
                 </div>
 
                 <div style={{ display: 'flex', alignItems: 'flex-end', gap: 12, height: 130, paddingTop: 10 }}>
-                  {scores.studentSemesterWiseMarksDetailsList.map((sem) => {
+                  {scores.studentSemesterWiseMarksDetailsList.map((sem, idx) => {
                     const heightPct = Math.max(15, (sem.sgpa / 10) * 100);
                     return (
                       <div
@@ -261,13 +259,14 @@ export function ExamsPage({ studentId }: ExamsPageProps) {
                           {sem.sgpa.toFixed(2)}
                         </span>
                         <div
+                          className="sgpa-bar"
                           style={{
+                            ['--i' as string]: idx,
                             width: '100%',
                             maxWidth: 44,
                             height: `${heightPct}%`,
-                            borderRadius: '6px 6px 2px 2px',
-                            background: 'var(--accent-solid)',
-                            opacity: 0.9,
+                            borderRadius: '8px 8px 3px 3px',
+                            background: 'linear-gradient(180deg, var(--accent-solid), var(--accent-hover))',
                           }}
                         />
                         <span className="mono" style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
@@ -371,6 +370,7 @@ export function ExamsPage({ studentId }: ExamsPageProps) {
 
                     {isOpen && (
                       <div
+                        className="accordion-content"
                         style={{
                           padding: '12px 18px 16px',
                           borderTop: '1px solid var(--border)',
