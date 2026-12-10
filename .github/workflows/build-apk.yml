@@ -1,4 +1,4 @@
-name: Build Android APK
+name: Build Native Android APK
 
 on:
   workflow_dispatch:
@@ -7,16 +7,23 @@ on:
       - main
       - master
     paths:
-      - 'android-twa/**'
+      - 'mobile/**'
       - '.github/workflows/build-apk.yml'
 
 jobs:
-  build-apk:
+  build-native-apk:
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: mobile/package-lock.json
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
@@ -24,7 +31,17 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Prepare Android signing keystore & SHA-256 fingerprint
+      - name: Install dependencies & verify TypeScript
+        working-directory: mobile
+        run: |
+          npm ci
+          npx tsc --noEmit
+
+      - name: Generate native Android project
+        working-directory: mobile
+        run: npx expo prebuild --platform android --no-install
+
+      - name: Prepare Android signing keystore & configure Gradle
         id: keystore
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -32,61 +49,45 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          mkdir -p android-twa/build-meta
+          mkdir -p mobile/build-meta
           KS_PASS="${ANDROID_KEYSTORE_PASSWORD:-kietdeck123}"
           ALIAS="${ANDROID_KEY_ALIAS:-kietdeck}"
           K_PASS="${ANDROID_KEY_PASSWORD:-kietdeck123}"
 
           if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
-            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > android-twa/release.keystore
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > mobile/android/app/release.keystore
             echo "generated=false" >> "$GITHUB_OUTPUT"
             echo "Using repository secret ANDROID_KEYSTORE_BASE64"
           else
             keytool -genkeypair -v \
-              -keystore android-twa/release.keystore \
+              -keystore mobile/android/app/release.keystore \
               -alias "$ALIAS" \
               -keyalg RSA -keysize 2048 -validity 10000 \
               -storepass "$KS_PASS" -keypass "$K_PASS" \
               -dname "CN=KIET Deck, OU=Students, O=KIET, L=Ghaziabad, ST=UP, C=IN"
-            base64 -w 0 android-twa/release.keystore > android-twa/build-meta/release-keystore.b64.txt
+            base64 -w 0 mobile/android/app/release.keystore > mobile/build-meta/release-keystore.b64.txt
             echo "generated=true" >> "$GITHUB_OUTPUT"
           fi
 
           SHA256=$(keytool -list -v \
-            -keystore android-twa/release.keystore \
+            -keystore mobile/android/app/release.keystore \
             -alias "$ALIAS" \
             -storepass "$KS_PASS" | awk -F': ' '/SHA256:/{print $2; exit}' | tr -d '[:space:]')
 
           echo "sha256=$SHA256" >> "$GITHUB_OUTPUT"
-
-          cat <<EOF > android-twa/build-meta/assetlinks.json
-          [
-            {
-              "relation": ["delegate_permission/common.handle_all_urls"],
-              "target": {
-                "namespace": "android_app",
-                "package_name": "in.edu.kiet.deck",
-                "sha256_cert_fingerprints": [
-                  "$SHA256"
-                ]
-              }
-            }
-          ]
-          EOF
+          node mobile/scripts/configure-release-signing.mjs
 
           {
-            echo "### KIET Deck Android APK Build"
+            echo "### KIET Deck Native Android APK Build"
             echo "- **Package Name:** \`in.edu.kiet.deck\`"
             echo "- **SHA-256 Fingerprint:** \`$SHA256\`"
-            echo "- Copy this SHA-256 into \`public/.well-known/assetlinks.json\` and redeploy Vercel so the app opens full-screen without Chrome's URL bar."
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Set up Gradle
+      - name: Set up Gradle cache
         uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.7'
 
-      - name: Build signed release APK
+      - name: Build signed native release APK
+        working-directory: mobile/android
         env:
           KEYSTORE_FILE: release.keystore
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -99,18 +100,17 @@ jobs:
           export KEYSTORE_PASSWORD="${ANDROID_KEYSTORE_PASSWORD:-kietdeck123}"
           export KEY_ALIAS="${ANDROID_KEY_ALIAS:-kietdeck}"
           export KEY_PASSWORD="${ANDROID_KEY_PASSWORD:-kietdeck123}"
-          gradle -p android-twa assembleRelease --no-daemon
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon --max-workers=2
 
       - name: Prepare APK artifact
-        run: cp android-twa/app/build/outputs/apk/release/app-release.apk android-twa/build-meta/kiet-deck-release.apk
+        run: cp mobile/android/app/build/outputs/apk/release/app-release.apk mobile/build-meta/kiet-deck-release.apk
 
-      - name: Upload APK & signing assets
+      - name: Upload native Android APK
         uses: actions/upload-artifact@v4
         with:
-          name: kiet-deck-android-apk
-          path: |
-            android-twa/build-meta/kiet-deck-release.apk
-            android-twa/build-meta/assetlinks.json
+          name: kiet-deck-native-apk
+          path: mobile/build-meta/kiet-deck-release.apk
           retention-days: 30
 
       - name: Upload generated keystore backup (first-time setup)
@@ -118,5 +118,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: kiet-deck-keystore-backup
-          path: android-twa/build-meta/release-keystore.b64.txt
+          path: mobile/build-meta/release-keystore.b64.txt
           retention-days: 7

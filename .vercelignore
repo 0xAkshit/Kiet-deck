@@ -1,0 +1,7 @@
+.agents
+.env
+.env.*
+.vercel
+android-twa
+mobile
+skills-lock.json

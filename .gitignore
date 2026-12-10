@@ -1,6 +1,8 @@
 node_modules/
 dist/
 .env
+.env.local
+.vercel
 *.tsbuildinfo
 android-twa/.gradle/
 android-twa/build/

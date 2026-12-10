@@ -10,9 +10,9 @@ import fs from 'fs';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-// Lightweight .env loader (no external dependency required)
+// Lightweight .env loader for local development (never load local .env on Vercel serverless)
 const envPath = path.join(__dirname, '..', '.env');
-if (fs.existsSync(envPath)) {
+if (!process.env.VERCEL && fs.existsSync(envPath)) {
   const lines = fs.readFileSync(envPath, 'utf8').split(/\r?\n/);
   for (const line of lines) {
     const trimmed = line.trim();
@@ -91,6 +91,11 @@ function parseCookies(req) {
 }
 
 function getGoogleSession(req) {
+  const headerToken = req.headers['x-google-session'];
+  if (typeof headerToken === 'string' && headerToken.trim()) {
+    const session = unsealSession(headerToken.trim());
+    if (session && session.clientId === GOOGLE_CLIENT_ID) return session;
+  }
   const cookies = parseCookies(req);
   const sealed = cookies.kd_gsid;
   if (!sealed) return null;
@@ -114,6 +119,8 @@ function setGoogleSessionCookie(req, res, session) {
     'Set-Cookie',
     `kd_gsid=${sealed}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000${isHttps ? '; Secure' : ''}`
   );
+  res.setHeader('X-Google-Session', sealed);
+  return sealed;
 }
 
 const CYBERVIDYA_BASE = 'https://kiet.cybervidya.net/api';
@@ -142,7 +149,11 @@ const BROWSER_HEADERS = {
   'Sec-Fetch-Dest': 'empty',
 };
 
-app.use(cors());
+app.use(
+  cors({
+    exposedHeaders: ['X-Google-Session', 'X-Cyber-Cookie'],
+  })
+);
 app.use(express.json());
 
 app.get('/api/health', (_req, res) => {
@@ -168,6 +179,7 @@ app.get('/api/auth/google/start', (req, res) => {
   if (!GOOGLE_CLIENT_ID || !GOOGLE_CLIENT_SECRET) {
     return res.status(400).send('Google OAuth is not configured on the server (.env missing GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET).');
   }
+  const isMobile = req.query.platform === 'mobile';
   const params = new URLSearchParams({
     client_id: GOOGLE_CLIENT_ID,
     redirect_uri: getRedirectUri(req),
@@ -175,16 +187,23 @@ app.get('/api/auth/google/start', (req, res) => {
     scope: 'openid email https://www.googleapis.com/auth/gmail.readonly',
     access_type: 'offline',
     prompt: 'select_account consent',
+    ...(isMobile ? { state: 'mobile' } : {}),
     ...(GOOGLE_HOSTED_DOMAIN ? { hd: GOOGLE_HOSTED_DOMAIN } : {}),
   });
   res.redirect(`https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`);
 });
 
 app.get('/api/auth/google/callback', async (req, res) => {
+  const isMobile = req.query.state === 'mobile';
+  const failRedirect = (reason) =>
+    isMobile
+      ? `kietdeck://auth?google_error=${encodeURIComponent(reason)}`
+      : `/?google_error=${encodeURIComponent(reason)}`;
+
   const code = req.query.code;
   if (typeof code !== 'string' || !code) {
     const reason = typeof req.query.error === 'string' ? req.query.error : 'cancelled';
-    return res.redirect(`/?google_error=${encodeURIComponent(reason)}`);
+    return res.redirect(failRedirect(reason));
   }
 
   try {
@@ -202,7 +221,7 @@ app.get('/api/auth/google/callback', async (req, res) => {
 
     const { access_token, refresh_token, expires_in } = tokenRes.data || {};
     if (!access_token) {
-      return res.redirect('/?google_error=token_missing');
+      return res.redirect(failRedirect('token_missing'));
     }
 
     const userRes = await axios.get('https://www.googleapis.com/oauth2/v2/userinfo', {
@@ -217,11 +236,16 @@ app.get('/api/auth/google/callback', async (req, res) => {
       email: userRes.data?.email || 'KIET Gmail',
     };
 
-    setGoogleSessionCookie(req, res, session);
+    const sealed = setGoogleSessionCookie(req, res, session);
+    if (isMobile) {
+      return res.redirect(
+        `kietdeck://auth?gsid=${encodeURIComponent(sealed)}&email=${encodeURIComponent(session.email)}`
+      );
+    }
     res.redirect('/?google=connected');
   } catch (err) {
     console.log('[GOOGLE OAUTH ERR]', err?.response?.data || err.message);
-    res.redirect('/?google_error=oauth_failed');
+    res.redirect(failRedirect('oauth_failed'));
   }
 });
 
