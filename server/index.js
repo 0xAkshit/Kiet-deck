@@ -193,8 +193,59 @@ app.get('/api/auth/google/start', (req, res) => {
   res.redirect(`https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`);
 });
 
+const recentOAuthExchanges = new Map();
+
+function renderMobileAuthBridgeHtml({ deepLink, errorMsg }) {
+  const safeHref = deepLink
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+  const safeJsonLink = JSON.stringify(deepLink);
+  const title = errorMsg ? 'Google Sign-In Failed' : 'Connected to KIET Deck';
+  const subtitle = errorMsg
+    ? 'Tap below to return to KIET Deck and try again.'
+    : 'Returning to KIET Deck app automatically...';
+
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>${title}</title>
+  <style>
+    body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#000;color:#fafafa;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;padding:24px;text-align:center}
+    .card{max-width:360px;width:100%;background:#0b0c10;border:1px solid #232530;border-radius:20px;padding:26px}
+    .badge{width:46px;height:46px;border-radius:13px;background:#ea580c;color:#fff;display:inline-flex;align-items:center;justify-content:center;font-weight:800;font-size:17px;margin-bottom:14px}
+    h1{font-size:19px;margin:0 0 8px}
+    p{font-size:13.5px;color:#9297a8;margin:0 0 20px;line-height:1.45}
+    a.btn{display:inline-block;width:100%;box-sizing:border-box;background:#ea580c;color:#fff;text-decoration:none;font-weight:700;font-size:14.5px;padding:13px 16px;border-radius:12px}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="badge">K/</div>
+    <h1>${title}</h1>
+    <p>${subtitle}</p>
+    <a class="btn" href="${safeHref}">Open KIET Deck App</a>
+  </div>
+  <script>
+    setTimeout(function(){ window.location.replace(${safeJsonLink}); }, 60);
+  </script>
+</body>
+</html>`;
+}
+
 app.get('/api/auth/google/callback', async (req, res) => {
   const isMobile = req.query.state === 'mobile';
+  const sendMobileOrRedirect = (url, isError = false) => {
+    if (!isMobile) return res.redirect(url);
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    return res
+      .status(200)
+      .type('html')
+      .send(renderMobileAuthBridgeHtml({ deepLink: url, errorMsg: isError }));
+  };
   const failRedirect = (reason) =>
     isMobile
       ? `kietdeck://auth?google_error=${encodeURIComponent(reason)}`
@@ -203,49 +254,70 @@ app.get('/api/auth/google/callback', async (req, res) => {
   const code = req.query.code;
   if (typeof code !== 'string' || !code) {
     const reason = typeof req.query.error === 'string' ? req.query.error : 'cancelled';
-    return res.redirect(failRedirect(reason));
+    return sendMobileOrRedirect(failRedirect(reason), true);
+  }
+
+  // Deduplicate single-use Google authorization codes (Chrome Custom Tabs may re-hit callback URL)
+  const now = Date.now();
+  for (const [k, v] of recentOAuthExchanges.entries()) {
+    if (now - v.createdAt > 120_000) recentOAuthExchanges.delete(k);
+  }
+
+  let exchangePromise = recentOAuthExchanges.get(code)?.promise;
+  if (!exchangePromise) {
+    const redirectUri = getRedirectUri(req);
+    exchangePromise = (async () => {
+      const tokenRes = await axios.post(
+        'https://oauth2.googleapis.com/token',
+        new URLSearchParams({
+          code,
+          client_id: GOOGLE_CLIENT_ID,
+          client_secret: GOOGLE_CLIENT_SECRET,
+          redirect_uri: redirectUri,
+          grant_type: 'authorization_code',
+        }).toString(),
+        { headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, timeout: 15000 }
+      );
+
+      const { access_token, refresh_token, expires_in } = tokenRes.data || {};
+      if (!access_token) {
+        throw Object.assign(new Error('token_missing'), { codeTag: 'token_missing' });
+      }
+
+      const userRes = await axios.get('https://www.googleapis.com/oauth2/v2/userinfo', {
+        headers: { Authorization: `Bearer ${access_token}` },
+        timeout: 10000,
+      });
+
+      return {
+        accessToken: access_token,
+        refreshToken: refresh_token || null,
+        expiresAt: Date.now() + (expires_in || 3500) * 1000,
+        email: userRes.data?.email || 'KIET Gmail',
+      };
+    })();
+    recentOAuthExchanges.set(code, { createdAt: now, promise: exchangePromise });
+  } else {
+    console.log('[GOOGLE OAUTH DEDUPE] Reusing exchanged session for duplicate callback request');
   }
 
   try {
-    const tokenRes = await axios.post(
-      'https://oauth2.googleapis.com/token',
-      new URLSearchParams({
-        code,
-        client_id: GOOGLE_CLIENT_ID,
-        client_secret: GOOGLE_CLIENT_SECRET,
-        redirect_uri: getRedirectUri(req),
-        grant_type: 'authorization_code',
-      }).toString(),
-      { headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, timeout: 15000 }
-    );
-
-    const { access_token, refresh_token, expires_in } = tokenRes.data || {};
-    if (!access_token) {
-      return res.redirect(failRedirect('token_missing'));
-    }
-
-    const userRes = await axios.get('https://www.googleapis.com/oauth2/v2/userinfo', {
-      headers: { Authorization: `Bearer ${access_token}` },
-      timeout: 10000,
-    });
-
-    const session = {
-      accessToken: access_token,
-      refreshToken: refresh_token || null,
-      expiresAt: Date.now() + (expires_in || 3500) * 1000,
-      email: userRes.data?.email || 'KIET Gmail',
-    };
-
+    const session = await exchangePromise;
     const sealed = setGoogleSessionCookie(req, res, session);
     if (isMobile) {
-      return res.redirect(
-        `kietdeck://auth?gsid=${encodeURIComponent(sealed)}&email=${encodeURIComponent(session.email)}`
+      return sendMobileOrRedirect(
+        `kietdeck://auth?gsid=${encodeURIComponent(sealed)}&email=${encodeURIComponent(session.email)}`,
+        false
       );
     }
     res.redirect('/?google=connected');
   } catch (err) {
-    console.log('[GOOGLE OAUTH ERR]', err?.response?.data || err.message);
-    res.redirect(failRedirect('oauth_failed'));
+    recentOAuthExchanges.delete(code);
+    const gErr = err?.response?.data;
+    console.log('[GOOGLE OAUTH ERR]', gErr || err.message);
+    const codeTag =
+      err?.codeTag || (typeof gErr?.error === 'string' ? gErr.error : 'oauth_failed');
+    return sendMobileOrRedirect(failRedirect(codeTag), true);
   }
 });
 
