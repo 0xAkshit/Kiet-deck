@@ -13,6 +13,8 @@ import {
   ExamSchedule,
   ExamScoreResponse,
   ExamSession,
+  FindSeatExam,
+  FindSeatSearchResponse,
   HallTicketOption,
   Lecture,
   LoginResult,
@@ -667,5 +669,100 @@ export async function downloadHallTicket(id: number, title: string): Promise<voi
       mimeType: 'application/pdf',
       dialogTitle: title,
     });
+  }
+}
+
+const FINDMYSEAT_BASE = 'https://findmyseat.duckdns.org';
+
+export async function getFindSeatExams(): Promise<{
+  exams: FindSeatExam[];
+  offline?: boolean;
+}> {
+  if (memDemo) {
+    return {
+      exams: [
+        {
+          id: 901,
+          name: 'MSE 1 MORNING SHIFT (10:00 AM - 12:00 PM) - SAMPLE PLAN',
+        },
+      ],
+    };
+  }
+  try {
+    const res = await axios.get<{ exams?: FindSeatExam[] }>(`${FINDMYSEAT_BASE}/api/exams`, {
+      headers: { Accept: 'application/json' },
+      timeout: 10000,
+    });
+    return { exams: Array.isArray(res.data?.exams) ? res.data.exams : [] };
+  } catch {
+    return { exams: [], offline: true };
+  }
+}
+
+export async function searchFindSeat(params: {
+  roll_number: string;
+  course?: string;
+  department?: string;
+  year_semester?: string;
+  exam_id?: number | string | null;
+}): Promise<FindSeatSearchResponse> {
+  if (memDemo) {
+    return {
+      status: 'ok',
+      result: {
+        building: 'E-Block',
+        floor: '3rd Floor',
+        room: 'E-412',
+        seat: 'R4 · C3',
+        exam_name: 'MSE 1 MORNING SHIFT (10:00 AM - 12:00 PM) - SAMPLE PLAN',
+        roll_number: params.roll_number || DEMO_USER_DETAILS.registrationNumber,
+        exam_date: 'Today',
+        exam_time: '10:00 AM – 12:00 PM',
+        course: params.course || DEMO_USER_DETAILS.degreeName,
+        department: params.department || DEMO_USER_DETAILS.branchShortName,
+        year_semester: params.year_semester || DEMO_USER_DETAILS.semesterName,
+        seat_position: { block: 1, row: 4, col: 3 },
+        seat_grid: { rows: 6, cols: 5 },
+        seat_blocks: [
+          { block: 1, rows: 6, cols: 5, col_gaps: [2] },
+          { block: 2, rows: 6, cols: 4, col_gaps: [2] },
+        ],
+      },
+    };
+  }
+
+  try {
+    const res = await axios.post<FindSeatSearchResponse>(
+      `${FINDMYSEAT_BASE}/api/search`,
+      {
+        roll_number: params.roll_number.trim(),
+        course: (params.course || '').trim(),
+        department: (params.department || '').trim(),
+        year_semester: (params.year_semester || '').trim(),
+        exam_id: params.exam_id ?? null,
+      },
+      {
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        timeout: 12000,
+        validateStatus: () => true,
+      }
+    );
+    if (res.data && typeof res.data.status === 'string') {
+      return res.data;
+    }
+    return {
+      status: 'error',
+      message: 'Unexpected response from FindMySeat server.',
+    };
+  } catch (err: any) {
+    return {
+      status: 'error',
+      message: err?.message
+        ? `Could not reach FindMySeat server (${err.message}).`
+        : 'Could not reach FindMySeat server. Check your internet connection.',
+    };
   }
 }

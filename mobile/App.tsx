@@ -426,6 +426,7 @@ function AppContent() {
               {activeTab === 'exams' && (
                 <ExamsScreen
                   studentId={studentId}
+                  userDetails={userDetails}
                   refreshing={refreshing}
                   onRefresh={() => loadPortalData(true)}
                 />

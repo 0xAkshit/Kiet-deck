@@ -12,6 +12,7 @@ import {
 import { Feather, Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FadeSlideView, ScalePressable, SkeletonBox } from '../components/MotionViews';
+import { FindSeatPanel } from '../components/FindSeatPanel';
 import { useResponsive } from '../hooks/useResponsive';
 import {
   downloadHallTicket,
@@ -21,20 +22,32 @@ import {
   getHallTicketOptions,
 } from '../services/api';
 import { useTheme } from '../theme/ThemeContext';
-import { ExamSchedule, ExamScoreResponse, ExamSession, HallTicketOption } from '../types';
+import {
+  ExamSchedule,
+  ExamScoreResponse,
+  ExamSession,
+  HallTicketOption,
+  UserDetails,
+} from '../types';
 
 interface ExamsScreenProps {
   studentId?: number;
+  userDetails?: UserDetails | null;
   refreshing: boolean;
   onRefresh: () => void;
 }
 
-export function ExamsScreen({ studentId, refreshing, onRefresh }: ExamsScreenProps) {
+export function ExamsScreen({
+  studentId,
+  userDetails,
+  refreshing,
+  onRefresh,
+}: ExamsScreenProps) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const { width, isMedium, isExpanded, gridCols, gutter, maxWidth } = useResponsive();
 
-  const [subTab, setSubTab] = useState<'schedule' | 'results' | 'tickets'>('schedule');
+  const [subTab, setSubTab] = useState<'schedule' | 'results' | 'tickets' | 'seating'>('schedule');
 
   const [exams, setExams] = useState<ExamSchedule[]>([]);
   const [loadingExams, setLoadingExams] = useState(true);
@@ -169,7 +182,7 @@ export function ExamsScreen({ studentId, refreshing, onRefresh }: ExamsScreenPro
                 Exams, Results & Admit Cards
               </Text>
               <Text style={{ fontSize: 12.5, color: colors.textMuted, marginTop: 2 }}>
-                Datesheet countdowns, SGPA chart & hall ticket PDFs
+                Datesheet countdowns, SGPA, admit cards & seat finder
               </Text>
             </View>
 
@@ -177,8 +190,9 @@ export function ExamsScreen({ studentId, refreshing, onRefresh }: ExamsScreenPro
               {(
                 [
                   { id: 'schedule', label: 'Datesheet' },
-                  { id: 'results', label: 'Results & CGPA' },
-                  { id: 'tickets', label: 'Hall Tickets' },
+                  { id: 'results', label: 'Results' },
+                  { id: 'tickets', label: 'Admit Card' },
+                  { id: 'seating', label: 'Find Seat' },
                 ] as const
               ).map((t) => {
                 const active = subTab === t.id;
@@ -197,9 +211,9 @@ export function ExamsScreen({ studentId, refreshing, onRefresh }: ExamsScreenPro
                     <Text
                       numberOfLines={1}
                       adjustsFontSizeToFit
-                      minimumFontScale={0.82}
+                      minimumFontScale={0.78}
                       style={{
-                        fontSize: 12.5,
+                        fontSize: 11.5,
                         fontWeight: '700',
                         color: active ? colors.textPrimary : colors.textMuted,
                       }}
@@ -699,6 +713,11 @@ export function ExamsScreen({ studentId, refreshing, onRefresh }: ExamsScreenPro
             )}
           </View>
         )}
+
+        {/* SubTab 4: Find My Seat */}
+        {subTab === 'seating' && (
+          <FindSeatPanel userDetails={userDetails} availableWidth={availableWidth} />
+        )}
       </View>
     </ScrollView>
   );
@@ -710,12 +729,12 @@ const styles = StyleSheet.create({
     padding: 4,
     borderRadius: 14,
     borderWidth: 1,
-    gap: 6,
+    gap: 5,
   },
   segBtn: {
     flex: 1,
     paddingVertical: 9,
-    paddingHorizontal: 8,
+    paddingHorizontal: 4,
     borderRadius: 10,
     borderWidth: 1,
     alignItems: 'center',
