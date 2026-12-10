@@ -1,5 +1,13 @@
 import { useMemo, useState } from 'react';
-import { AlertCircle, CheckCircle2, Plane, ShieldAlert } from 'lucide-react';
+import {
+  AlertCircle,
+  ArrowRight,
+  Calendar,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  ShieldAlert,
+} from 'lucide-react';
 import { RegisteredCourse, TimetableEvent } from '../types';
 import { getAttendanceStats, parseCyberDate } from '../utils/attendance';
 
@@ -9,67 +17,137 @@ interface TripPlannerPageProps {
   targets: Record<number, number>;
 }
 
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+function startOfDay(d: Date): Date {
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate());
+}
+
+function addDays(d: Date, n: number): Date {
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+}
+
+function dateKey(d: Date): string {
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${d.getFullYear()}-${m}-${day}`;
+}
+
 export function TripPlannerPage({ courses, schedule, targets }: TripPlannerPageProps) {
-  const days = useMemo(() => {
-    const arr: Date[] = [];
-    for (let i = 0; i < 14; i++) {
-      const d = new Date();
-      d.setHours(0, 0, 0, 0);
-      d.setDate(d.getDate() + i);
-      arr.push(d);
+  const today = useMemo(() => startOfDay(new Date()), []);
+  const minMonth = useMemo(() => new Date(today.getFullYear(), today.getMonth(), 1), [today]);
+
+  const [startDate, setStartDate] = useState<Date>(() => today);
+  const [endDate, setEndDate] = useState<Date>(() => addDays(today, 1));
+  const [pickingField, setPickingField] = useState<'from' | 'to'>('from');
+  const [viewMonth, setViewMonth] = useState<Date>(
+    () => new Date(today.getFullYear(), today.getMonth(), 1)
+  );
+
+  const canGoPrevMonth =
+    viewMonth.getFullYear() > minMonth.getFullYear() ||
+    (viewMonth.getFullYear() === minMonth.getFullYear() &&
+      viewMonth.getMonth() > minMonth.getMonth());
+
+  const shiftMonth = (delta: number) => {
+    const next = new Date(viewMonth.getFullYear(), viewMonth.getMonth() + delta, 1);
+    if (next < minMonth) return;
+    setViewMonth(next);
+  };
+
+  const focusField = (field: 'from' | 'to') => {
+    setPickingField(field);
+    const target = field === 'from' ? startDate : endDate;
+    setViewMonth(new Date(target.getFullYear(), target.getMonth(), 1));
+  };
+
+  const handleCalendarDayPress = (picked: Date) => {
+    if (picked < today) return;
+
+    if (pickingField === 'from') {
+      setStartDate(picked);
+      if (endDate < picked) {
+        setEndDate(picked);
+      }
+      setPickingField('to');
+      return;
     }
-    return arr;
-  }, []);
 
-  const [startDate, setStartDate] = useState<Date>(days[0]);
-  const [endDate, setEndDate] = useState<Date | null>(days[1]);
-
-  const handleDayClick = (d: Date) => {
-    if (!endDate || d < startDate) {
-      setStartDate(d);
-      setEndDate(null);
-    } else if (startDate && !endDate) {
-      setEndDate(d);
+    if (picked < startDate) {
+      setStartDate(picked);
+      setEndDate(picked);
+      setPickingField('to');
     } else {
-      setStartDate(d);
-      setEndDate(null);
+      setEndDate(picked);
+      setPickingField('from');
     }
   };
 
-  const applyPreset = (numDays: number) => {
-    setStartDate(days[0]);
-    setEndDate(days[Math.min(days.length - 1, numDays - 1)]);
-  };
+  const calendarWeeks = useMemo(() => {
+    const year = viewMonth.getFullYear();
+    const month = viewMonth.getMonth();
+    const firstWeekday = new Date(year, month, 1).getDay();
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
 
-  const weekdayMap = useMemo(() => {
+    const cells: (Date | null)[] = [];
+    for (let i = 0; i < firstWeekday; i++) cells.push(null);
+    for (let day = 1; day <= daysInMonth; day++) {
+      cells.push(new Date(year, month, day));
+    }
+    while (cells.length % 7 !== 0) cells.push(null);
+
+    const rows: (Date | null)[][] = [];
+    for (let i = 0; i < cells.length; i += 7) {
+      rows.push(cells.slice(i, i + 7));
+    }
+    return rows;
+  }, [viewMonth]);
+
+  const { weekdayMap, holidayKeys } = useMemo(() => {
     const map: Record<number, Record<string, number>> = {};
+    const holidays = new Set<string>();
+
     schedule.forEach((ev) => {
-      if (!ev.courseCode || ev.type === 'HOLIDAY') return;
       const d = parseCyberDate(ev.start);
+      if (ev.type === 'HOLIDAY') {
+        holidays.add(dateKey(startOfDay(d)));
+        return;
+      }
+      if (!ev.courseCode) return;
       const dow = d.getDay();
       if (!map[dow]) map[dow] = {};
       const code = ev.courseCode.trim().toUpperCase();
       map[dow][code] = (map[dow][code] || 0) + 1;
     });
-    return map;
+
+    return { weekdayMap: map, holidayKeys: holidays };
   }, [schedule]);
 
-  const effectiveEnd = endDate || startDate;
+  const daySpanCount = useMemo(() => {
+    const diffMs = startOfDay(endDate).getTime() - startOfDay(startDate).getTime();
+    return Math.max(1, Math.round(diffMs / 86400000) + 1);
+  }, [startDate, endDate]);
 
   const missedByCode = useMemo(() => {
     const missed: Record<string, number> = {};
-    const cur = new Date(startDate);
-    while (cur <= effectiveEnd) {
-      const daySlots = weekdayMap[cur.getDay()];
-      if (daySlots) {
-        Object.entries(daySlots).forEach(([code, cnt]) => {
-          missed[code] = (missed[code] || 0) + cnt;
-        });
+    let cur = startOfDay(startDate);
+    const limitEnd = startOfDay(endDate);
+    let steps = 0;
+
+    while (cur <= limitEnd && steps < 366) {
+      if (!holidayKeys.has(dateKey(cur))) {
+        const daySlots = weekdayMap[cur.getDay()];
+        if (daySlots) {
+          Object.entries(daySlots).forEach(([code, cnt]) => {
+            missed[code] = (missed[code] || 0) + cnt;
+          });
+        }
       }
-      cur.setDate(cur.getDate() + 1);
+      cur = addDays(cur, 1);
+      steps++;
     }
     return missed;
-  }, [startDate, effectiveEnd, weekdayMap]);
+  }, [startDate, endDate, weekdayMap, holidayKeys]);
 
   const projections = useMemo(() => {
     return courses.map((course) => {
@@ -124,86 +202,253 @@ export function TripPlannerPage({ courses, schedule, targets }: TripPlannerPageP
             detail: 'All subjects stay comfortably above your attendance target.',
           };
 
+  const startMs = startDate.getTime();
+  const endMs = endDate.getTime();
+  const todayMs = today.getTime();
+
   return (
     <div style={{ display: 'grid', gap: 18 }}>
-      <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
-        <div>
-          <h1 style={{ fontSize: '1.5rem' }}>Leave & Trip Impact Planner</h1>
-          <p style={{ color: 'var(--text-muted)', margin: '4px 0 0', fontSize: '0.84rem' }}>
-            Select date range to compute exact lecture losses and recovery classes.
-          </p>
-        </div>
-
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-          {[
-            { label: 'Today', days: 1 },
-            { label: '2 Days', days: 2 },
-            { label: '3 Days', days: 3 },
-            { label: '5 Days', days: 5 },
-          ].map((p) => (
-            <button key={p.label} className="btn btn-ghost btn-sm" onClick={() => applyPreset(p.days)}>
-              {p.label}
-            </button>
-          ))}
-        </div>
+      <div>
+        <h1 style={{ fontSize: '1.5rem' }}>Leave & Trip Impact Planner</h1>
+        <p style={{ color: 'var(--text-muted)', margin: '4px 0 0', fontSize: '0.84rem' }}>
+          Choose your From Date and To Date to compute exact missed lectures and recovery classes.
+        </p>
       </div>
 
-      <div className="panel">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
-          <div style={{ fontWeight: 600, fontSize: '0.9rem', display: 'flex', alignItems: 'center', gap: 7 }}>
-            <Plane size={15} style={{ color: 'var(--accent)' }} />
-            14-Day Calendar
-          </div>
-          <div className="mono" style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-            {startDate.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })} →{' '}
-            {effectiveEnd.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })} ({totalMissedLectures} missed)
-          </div>
-        </div>
-
+      <div className="panel" style={{ display: 'grid', gap: 14 }}>
+        {/* From Date -> To Date interactive cards */}
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill, minmax(74px, 1fr))',
-            gap: 8,
+            gridTemplateColumns: '1fr auto 1fr',
+            alignItems: 'center',
+            gap: 10,
           }}
         >
-          {days.map((d) => {
-            const isStart = d.getTime() === startDate.getTime();
-            const isEnd = endDate ? d.getTime() === endDate.getTime() : false;
-            const inRange = endDate ? d > startDate && d < endDate : false;
-            const isSelected = isStart || isEnd;
+          <button
+            type="button"
+            onClick={() => focusField('from')}
+            style={{
+              textAlign: 'left',
+              padding: '12px 14px',
+              borderRadius: 12,
+              border: `1px solid ${pickingField === 'from' ? 'var(--accent)' : 'var(--border)'}`,
+              background: pickingField === 'from' ? 'var(--accent-soft)' : 'var(--bg-elevated)',
+              color: 'var(--text-primary)',
+              cursor: 'pointer',
+              display: 'grid',
+              gap: 3,
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6,
+                fontSize: '0.7rem',
+                fontWeight: 700,
+                letterSpacing: '0.06em',
+                color: pickingField === 'from' ? 'var(--accent)' : 'var(--text-muted)',
+              }}
+            >
+              <Calendar size={13} /> FROM DATE
+            </div>
+            <div className="mono" style={{ fontSize: '1rem', fontWeight: 700 }}>
+              {startDate.toLocaleDateString('en-IN', {
+                day: 'numeric',
+                month: 'short',
+                year: 'numeric',
+              })}
+            </div>
+            <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+              {startDate.toLocaleDateString('en-US', { weekday: 'long' })}
+            </div>
+          </button>
 
-            return (
-              <button
-                key={d.toISOString()}
-                onClick={() => handleDayClick(d)}
-                className="btn"
+          <ArrowRight size={17} style={{ color: 'var(--text-muted)' }} />
+
+          <button
+            type="button"
+            onClick={() => focusField('to')}
+            style={{
+              textAlign: 'left',
+              padding: '12px 14px',
+              borderRadius: 12,
+              border: `1px solid ${pickingField === 'to' ? 'var(--accent)' : 'var(--border)'}`,
+              background: pickingField === 'to' ? 'var(--accent-soft)' : 'var(--bg-elevated)',
+              color: 'var(--text-primary)',
+              cursor: 'pointer',
+              display: 'grid',
+              gap: 3,
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6,
+                fontSize: '0.7rem',
+                fontWeight: 700,
+                letterSpacing: '0.06em',
+                color: pickingField === 'to' ? 'var(--accent)' : 'var(--text-muted)',
+              }}
+            >
+              <Calendar size={13} /> TO DATE
+            </div>
+            <div className="mono" style={{ fontSize: '1rem', fontWeight: 700 }}>
+              {endDate.toLocaleDateString('en-IN', {
+                day: 'numeric',
+                month: 'short',
+                year: 'numeric',
+              })}
+            </div>
+            <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+              {endDate.toLocaleDateString('en-US', { weekday: 'long' })}
+            </div>
+          </button>
+        </div>
+
+        {/* Prompt & range summary */}
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 8,
+            padding: '9px 12px',
+            borderRadius: 10,
+            background: 'var(--bg-elevated)',
+            border: '1px solid var(--border)',
+          }}
+        >
+          <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', fontWeight: 500 }}>
+            {pickingField === 'from'
+              ? 'Click any date below to set From Date'
+              : 'Now click an end date below for To Date'}
+          </span>
+          <span className="mono" style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--accent)' }}>
+            {daySpanCount} {daySpanCount === 1 ? 'day' : 'days'} · {totalMissedLectures} missed
+          </span>
+        </div>
+
+        {/* Month header */}
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <button
+            type="button"
+            disabled={!canGoPrevMonth}
+            onClick={() => shiftMonth(-1)}
+            className="btn btn-ghost btn-sm"
+            aria-label="Previous month"
+          >
+            <ChevronLeft size={16} />
+          </button>
+
+          <strong style={{ fontSize: '0.95rem' }}>
+            {viewMonth.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
+          </strong>
+
+          <button
+            type="button"
+            onClick={() => shiftMonth(1)}
+            className="btn btn-ghost btn-sm"
+            aria-label="Next month"
+          >
+            <ChevronRight size={16} />
+          </button>
+        </div>
+
+        {/* 7-column month calendar */}
+        <div style={{ display: 'grid', gap: 5 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 5 }}>
+            {WEEKDAYS.map((w) => (
+              <div
+                key={w}
                 style={{
-                  display: 'block',
-                  padding: '10px 6px',
-                  borderRadius: 10,
-                  border: `1px solid ${isSelected ? 'var(--accent)' : inRange ? 'var(--accent)' : 'var(--border)'}`,
-                  background: isSelected
-                    ? 'linear-gradient(180deg, var(--accent-solid), var(--accent-hover))'
-                    : inRange
-                      ? 'var(--accent-soft)'
-                      : 'var(--bg-elevated)',
-                  color: isSelected ? '#fff' : 'var(--text-primary)',
-                  boxShadow: isSelected ? '0 4px 12px -2px rgba(234, 88, 12, 0.3)' : 'none',
-                  cursor: 'pointer',
                   textAlign: 'center',
+                  fontSize: '0.72rem',
+                  fontWeight: 700,
+                  color: w === 'Sun' ? 'var(--danger)' : 'var(--text-muted)',
+                  paddingBottom: 2,
                 }}
               >
-                <div style={{ fontSize: '0.68rem', fontWeight: 600, opacity: 0.8 }}>
-                  {d.toLocaleDateString('en-US', { month: 'short' })}
-                </div>
-                <div className="mono" style={{ fontSize: '1.1rem', fontWeight: 700 }}>{d.getDate()}</div>
-                <div style={{ fontSize: '0.68rem', opacity: 0.8 }}>
-                  {d.toLocaleDateString('en-US', { weekday: 'short' })}
-                </div>
-              </button>
-            );
-          })}
+                {w}
+              </div>
+            ))}
+          </div>
+
+          {calendarWeeks.map((week, rowIdx) => (
+            <div
+              key={`row-${rowIdx}`}
+              style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 5 }}
+            >
+              {week.map((d, colIdx) => {
+                if (!d) {
+                  return <div key={`empty-${rowIdx}-${colIdx}`} style={{ height: 40 }} />;
+                }
+
+                const dMs = d.getTime();
+                const isPast = dMs < todayMs;
+                const isToday = dMs === todayMs;
+                const isStart = dMs === startMs;
+                const isEnd = dMs === endMs;
+                const isSelected = isStart || isEnd;
+                const inRange = dMs > startMs && dMs < endMs;
+
+                return (
+                  <button
+                    key={dateKey(d)}
+                    type="button"
+                    disabled={isPast}
+                    onClick={() => handleCalendarDayPress(d)}
+                    className="mono"
+                    style={{
+                      height: 40,
+                      borderRadius: 10,
+                      border: `1px solid ${
+                        isSelected || inRange
+                          ? 'var(--accent)'
+                          : isToday
+                            ? 'var(--border-strong)'
+                            : 'var(--border)'
+                      }`,
+                      background: isSelected
+                        ? 'linear-gradient(180deg, var(--accent-solid), var(--accent-hover))'
+                        : inRange
+                          ? 'var(--accent-soft)'
+                          : 'var(--bg-elevated)',
+                      color: isSelected
+                        ? '#fff'
+                        : d.getDay() === 0
+                          ? 'var(--text-muted)'
+                          : 'var(--text-primary)',
+                      fontSize: '0.88rem',
+                      fontWeight: isSelected ? 700 : 600,
+                      opacity: isPast ? 0.32 : 1,
+                      cursor: isPast ? 'not-allowed' : 'pointer',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <span>{d.getDate()}</span>
+                    {isToday && !isSelected && (
+                      <span
+                        style={{
+                          width: 4,
+                          height: 4,
+                          borderRadius: 99,
+                          background: 'var(--accent)',
+                          marginTop: 1,
+                        }}
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
         </div>
       </div>
 

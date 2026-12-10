@@ -9,7 +9,13 @@ import {
   MapPin,
   Target,
 } from 'lucide-react';
-import { ExamSchedule, ExamScoreResponse, ExamSession, HallTicketOption } from '../types';
+import {
+  ExamSchedule,
+  ExamScoreResponse,
+  ExamSession,
+  HallTicketOption,
+  UserDetails,
+} from '../types';
 import {
   downloadHallTicket,
   getExamSchedule,
@@ -17,13 +23,15 @@ import {
   getExamSessions,
   getHallTicketOptions,
 } from '../services/api';
+import { FindSeatPanel } from './FindSeatPanel';
 
 interface ExamsPageProps {
   studentId?: number;
+  userDetails?: UserDetails | null;
 }
 
-export function ExamsPage({ studentId }: ExamsPageProps) {
-  const [subTab, setSubTab] = useState<'schedule' | 'results' | 'tickets'>('schedule');
+export function ExamsPage({ studentId, userDetails }: ExamsPageProps) {
+  const [subTab, setSubTab] = useState<'schedule' | 'results' | 'tickets' | 'seating'>('schedule');
 
   const [exams, setExams] = useState<ExamSchedule[]>([]);
   const [loadingExams, setLoadingExams] = useState(true);
@@ -125,7 +133,7 @@ export function ExamsPage({ studentId }: ExamsPageProps) {
         <div>
           <h1 style={{ fontSize: '1.5rem' }}>Exams, Results & Hall Tickets</h1>
           <p style={{ color: 'var(--text-muted)', margin: '4px 0 0', fontSize: '0.84rem' }}>
-            Exam datesheet, semester SGPA breakdown, CGPA target calculator, and admit cards.
+            Exam datesheet, SGPA breakdown, CGPA target calculator, hall tickets & seat lookup.
           </p>
         </div>
 
@@ -135,6 +143,7 @@ export function ExamsPage({ studentId }: ExamsPageProps) {
               { id: 'schedule', label: 'Datesheet' },
               { id: 'results', label: 'Results & CGPA' },
               { id: 'tickets', label: 'Hall Tickets' },
+              { id: 'seating', label: 'Find Seat' },
             ] as const
           ).map((t) => (
             <button
@@ -487,6 +496,8 @@ export function ExamsPage({ studentId }: ExamsPageProps) {
           )}
         </div>
       )}
+
+      {subTab === 'seating' && <FindSeatPanel userDetails={userDetails} />}
     </div>
   );
 }

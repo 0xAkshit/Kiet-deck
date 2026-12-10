@@ -678,6 +678,57 @@ app.get('/api/hall-ticket/download/:id', async (req, res) => {
   }
 });
 
+// --- FindMySeat Public Seating Plan Proxy ---
+
+const FINDMYSEAT_BASE = 'https://findmyseat.duckdns.org';
+
+app.get('/api/seating/exams', async (_req, res) => {
+  try {
+    const response = await axios.get(`${FINDMYSEAT_BASE}/api/exams`, {
+      headers: { Accept: 'application/json' },
+      timeout: 10000,
+    });
+    res.status(response.status).json(response.data);
+  } catch (err) {
+    const status = err.response?.status || 502;
+    res.status(status).json({
+      exams: [],
+      error: err.message || 'FindMySeat server unreachable',
+    });
+  }
+});
+
+app.post('/api/seating/search', async (req, res) => {
+  const { roll_number, course, department, year_semester, exam_id } = req.body || {};
+  try {
+    const response = await axios.post(
+      `${FINDMYSEAT_BASE}/api/search`,
+      {
+        roll_number: String(roll_number || '').trim(),
+        course: String(course || '').trim(),
+        department: String(department || '').trim(),
+        year_semester: String(year_semester || '').trim(),
+        exam_id: exam_id ?? null,
+      },
+      {
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        timeout: 12000,
+        validateStatus: () => true,
+      }
+    );
+    res.status(response.status).json(response.data);
+  } catch (err) {
+    const status = err.response?.status || 502;
+    res.status(status).json({
+      status: 'error',
+      message: err.message || 'Could not reach FindMySeat server.',
+    });
+  }
+});
+
 app.all('/api/cybervidya/*', async (req, res) => {
   const token = req.headers.authorization;
   const uid = req.headers.uid;

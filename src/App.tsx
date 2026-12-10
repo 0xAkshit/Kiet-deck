@@ -456,7 +456,7 @@ function AppContent() {
             {activeTab === 'planner' && (
               <TripPlannerPage courses={courses} schedule={schedule} targets={targets} />
             )}
-            {activeTab === 'exams' && <ExamsPage studentId={studentId} />}
+            {activeTab === 'exams' && <ExamsPage studentId={studentId} userDetails={userDetails} />}
           </div>
         )}
       </main>
