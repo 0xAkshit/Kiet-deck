@@ -156,7 +156,7 @@ export function ExamsScreen({ studentId, refreshing, onRefresh }: ExamsScreenPro
       contentContainerStyle={{
         paddingHorizontal: gutter,
         paddingTop: 14,
-        paddingBottom: isExpanded ? 32 : 96 + insets.bottom,
+        paddingBottom: isExpanded ? 32 : 24,
         alignItems: 'center',
       }}
     >

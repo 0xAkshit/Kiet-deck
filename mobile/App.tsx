@@ -449,7 +449,7 @@ function AppContent() {
               {
                 backgroundColor: colors.surface,
                 borderTopColor: colors.border,
-                paddingBottom: Math.max(8, insets.bottom),
+                paddingBottom: Math.max(12, insets.bottom + 4),
               },
             ]}
           >
@@ -580,23 +580,20 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   bottomDock: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
     borderTopWidth: 1,
     flexDirection: 'row',
-    paddingTop: 6,
-    paddingHorizontal: 8,
-    gap: 4,
+    alignItems: 'center',
+    paddingTop: 8,
+    paddingHorizontal: 10,
+    gap: 6,
     ...(Platform.OS === 'android' ? { elevation: 10 } : {}),
   },
   dockBtn: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 2,
-    paddingVertical: 7,
+    gap: 3,
+    paddingVertical: 8,
     borderRadius: 12,
   },
 });

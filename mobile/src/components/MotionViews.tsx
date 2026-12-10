@@ -61,6 +61,8 @@ interface ScalePressableProps extends PressableProps {
   scaleTo?: number;
 }
 
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
+
 export function ScalePressable({
   children,
   style,
@@ -84,29 +86,27 @@ export function ScalePressable({
   };
 
   return (
-    <Animated.View style={{ transform: [{ scale }] }}>
-      <Pressable
-        disabled={disabled}
-        onPressIn={(e) => {
-          if (!disabled) animateTo(scaleTo, 110);
-          onPressIn?.(e);
-        }}
-        onPressOut={(e) => {
-          animateTo(1, 160);
-          onPressOut?.(e);
-        }}
-        onPress={(e) => {
-          if (haptic && !disabled) {
-            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-          }
-          onPress?.(e);
-        }}
-        style={style}
-        {...rest}
-      >
-        {children}
-      </Pressable>
-    </Animated.View>
+    <AnimatedPressable
+      disabled={disabled}
+      onPressIn={(e) => {
+        if (!disabled) animateTo(scaleTo, 110);
+        onPressIn?.(e);
+      }}
+      onPressOut={(e) => {
+        animateTo(1, 160);
+        onPressOut?.(e);
+      }}
+      onPress={(e) => {
+        if (haptic && !disabled) {
+          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+        }
+        onPress?.(e);
+      }}
+      style={[style, { transform: [{ scale }] }]}
+      {...rest}
+    >
+      {children}
+    </AnimatedPressable>
   );
 }
 

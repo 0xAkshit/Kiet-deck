@@ -165,7 +165,7 @@ export function LeavePlannerScreen({
       contentContainerStyle={{
         paddingHorizontal: gutter,
         paddingTop: 14,
-        paddingBottom: isExpanded ? 32 : 96 + insets.bottom,
+        paddingBottom: isExpanded ? 32 : 24,
         alignItems: 'center',
       }}
     >
