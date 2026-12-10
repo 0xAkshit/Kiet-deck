@@ -1,5 +1,8 @@
 name: Build Native Android APK
 
+permissions:
+  contents: write
+
 on:
   workflow_dispatch:
   push:
@@ -112,6 +115,33 @@ jobs:
 
       - name: Prepare APK artifact
         run: cp mobile/android/app/build/outputs/apk/release/app-release.apk mobile/build-meta/kiet-deck-release.apk
+
+      - name: Publish APK to GitHub Releases
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v2.0.${{ github.run_number }}"
+          APK_VERSIONED="mobile/build-meta/KIET-Deck-${TAG}.apk"
+          APK_LATEST="mobile/build-meta/KIET-Deck-latest.apk"
+          cp mobile/android/app/build/outputs/apk/release/app-release.apk "$APK_VERSIONED"
+          cp "$APK_VERSIONED" "$APK_LATEST"
+
+          NOTES="Native Android APK (Build #${{ github.run_number }}, commit \`${{ github.sha }}\`). Tap either .apk asset directly on your phone to install — no unzipping needed."
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK_VERSIONED" "$APK_LATEST" --clobber
+          else
+            gh release create "$TAG" "$APK_VERSIONED" "$APK_LATEST" \
+              --title "KIET Deck $TAG" \
+              --notes "$NOTES" \
+              --latest
+          fi
+
+          {
+            echo "- **Direct Phone APK Download:** https://github.com/${{ github.repository }}/releases/download/${TAG}/KIET-Deck-${TAG}.apk"
+            echo "- **Always-Latest APK Link:** https://github.com/${{ github.repository }}/releases/latest/download/KIET-Deck-latest.apk"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload native Android APK
         uses: actions/upload-artifact@v4
