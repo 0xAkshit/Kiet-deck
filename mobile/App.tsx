@@ -42,7 +42,7 @@ type NavTab = 'dashboard' | 'timetable' | 'planner' | 'exams';
 const TARGETS_KEY = 'cp_targets';
 
 function AppContent() {
-  const { isDark, accent, colors, toggleDark, setAccent } = useTheme();
+  const { accent, colors, setAccent } = useTheme();
   const insets = useSafeAreaInsets();
   const { isExpanded, isNarrow, gutter } = useResponsive();
 
@@ -245,7 +245,7 @@ function AppContent() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.canvas }}>
-      <StatusBar style={isDark ? 'light' : 'dark'} />
+      <StatusBar style="light" />
 
       {/* Top App Bar */}
       <View
@@ -290,7 +290,7 @@ function AppContent() {
                 style={[
                   styles.accentDot,
                   {
-                    backgroundColor: isDark ? a.dark : a.light,
+                    backgroundColor: a.dark,
                     borderColor: accent === a.id ? colors.textPrimary : 'transparent',
                   },
                 ]}
@@ -299,13 +299,6 @@ function AppContent() {
               </ScalePressable>
             ))}
           </View>
-
-          <ScalePressable
-            onPress={toggleDark}
-            style={[styles.topIconBtn, { backgroundColor: colors.elevated, borderColor: colors.border }]}
-          >
-            <Feather name={isDark ? 'sun' : 'moon'} size={15} color={colors.textPrimary} />
-          </ScalePressable>
 
           {photoReq ? (
             <Image

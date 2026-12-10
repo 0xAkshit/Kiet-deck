@@ -33,7 +33,7 @@ interface LoginScreenProps {
 }
 
 export function LoginScreen({ onAuthenticated, sessionNotice }: LoginScreenProps) {
-  const { isDark, accent, colors, toggleDark, setAccent } = useTheme();
+  const { accent, colors, setAccent } = useTheme();
   const insets = useSafeAreaInsets();
   const { isNarrow, gutter } = useResponsive();
 
@@ -294,7 +294,7 @@ export function LoginScreen({ onAuthenticated, sessionNotice }: LoginScreenProps
                     style={[
                       styles.accentDot,
                       {
-                        backgroundColor: isDark ? a.dark : a.light,
+                        backgroundColor: a.dark,
                         borderColor: accent === a.id ? colors.textPrimary : 'transparent',
                       },
                     ]}
@@ -303,13 +303,6 @@ export function LoginScreen({ onAuthenticated, sessionNotice }: LoginScreenProps
                   </ScalePressable>
                 ))}
               </View>
-
-              <ScalePressable
-                onPress={toggleDark}
-                style={[styles.iconBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
-              >
-                <Feather name={isDark ? 'sun' : 'moon'} size={16} color={colors.textPrimary} />
-              </ScalePressable>
             </View>
           </View>
 

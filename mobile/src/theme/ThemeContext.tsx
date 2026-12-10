@@ -63,10 +63,9 @@ export const ACCENT_OPTIONS: AccentDef[] = [
 ];
 
 interface ThemeContextValue {
-  isDark: boolean;
+  isDark: true;
   accent: ThemeAccent;
   colors: ThemeColors;
-  toggleDark: () => void;
   setAccent: (accent: ThemeAccent) => void;
 }
 
@@ -119,43 +118,28 @@ const ThemeContext = createContext<ThemeContextValue>({
     accentBg: ACCENT_OPTIONS[0].dark,
     accentSoft: ACCENT_OPTIONS[0].softDark,
   },
-  toggleDark: () => {},
   setAccent: () => {},
 });
 
-const DARK_STORAGE_KEY = 'kd_mobile_dark';
 const ACCENT_STORAGE_KEY = 'kd_mobile_accent';
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  // AMOLED Dark First by default
-  const [isDark, setIsDark] = useState(true);
+  // Pure AMOLED Dark theme only
   const [accent, setAccentState] = useState<ThemeAccent>('emerald');
 
   useEffect(() => {
-    Promise.all([
-      AsyncStorage.getItem(DARK_STORAGE_KEY),
-      AsyncStorage.getItem(ACCENT_STORAGE_KEY),
-    ]).then(([savedDark, savedAccent]) => {
-      if (savedDark !== null) {
-        setIsDark(savedDark === 'true');
-      }
-      if (
-        savedAccent === 'emerald' ||
-        savedAccent === 'ocean' ||
-        savedAccent === 'coral'
-      ) {
-        setAccentState(savedAccent);
-      }
-    });
+    AsyncStorage.getItem(ACCENT_STORAGE_KEY)
+      .then((savedAccent) => {
+        if (
+          savedAccent === 'emerald' ||
+          savedAccent === 'ocean' ||
+          savedAccent === 'coral'
+        ) {
+          setAccentState(savedAccent);
+        }
+      })
+      .catch(() => {});
   }, []);
-
-  const toggleDark = () => {
-    setIsDark((prev) => {
-      const next = !prev;
-      AsyncStorage.setItem(DARK_STORAGE_KEY, String(next)).catch(() => {});
-      return next;
-    });
-  };
 
   const setAccent = (next: ThemeAccent) => {
     setAccentState(next);
@@ -163,23 +147,21 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   };
 
   useEffect(() => {
-    SystemUI.setBackgroundColorAsync(isDark ? DARK_BASE.canvas : LIGHT_BASE.canvas).catch(() => {});
-  }, [isDark]);
+    SystemUI.setBackgroundColorAsync(DARK_BASE.canvas).catch(() => {});
+  }, []);
 
   const colors = useMemo<ThemeColors>(() => {
-    const base = isDark ? DARK_BASE : LIGHT_BASE;
     const def = ACCENT_OPTIONS.find((a) => a.id === accent) || ACCENT_OPTIONS[0];
-    const activeAccent = isDark ? def.dark : def.light;
     return {
-      ...base,
-      accent: activeAccent,
+      ...DARK_BASE,
+      accent: def.dark,
       accentBg: def.light,
-      accentSoft: isDark ? def.softDark : def.softLight,
+      accentSoft: def.softDark,
     };
-  }, [isDark, accent]);
+  }, [accent]);
 
   return (
-    <ThemeContext.Provider value={{ isDark, accent, colors, toggleDark, setAccent }}>
+    <ThemeContext.Provider value={{ isDark: true, accent, colors, setAccent }}>
       {children}
     </ThemeContext.Provider>
   );

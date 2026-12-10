@@ -173,7 +173,7 @@ export function ExamsScreen({ studentId, refreshing, onRefresh }: ExamsScreenPro
               </Text>
             </View>
 
-            <View style={[styles.segmented, { backgroundColor: colors.subtle, borderColor: colors.border }]}>
+            <View style={[styles.segmented, { backgroundColor: colors.surface, borderColor: colors.border }]}>
               {(
                 [
                   { id: 'schedule', label: 'Datesheet' },
@@ -186,9 +186,18 @@ export function ExamsScreen({ studentId, refreshing, onRefresh }: ExamsScreenPro
                   <ScalePressable
                     key={t.id}
                     onPress={() => setSubTab(t.id)}
-                    style={[styles.segBtn, active && { backgroundColor: colors.surface }]}
+                    style={[
+                      styles.segBtn,
+                      {
+                        backgroundColor: active ? colors.accentSoft : colors.elevated,
+                        borderColor: active ? colors.accent : colors.border,
+                      },
+                    ]}
                   >
                     <Text
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.82}
                       style={{
                         fontSize: 12.5,
                         fontWeight: '700',
@@ -698,16 +707,19 @@ export function ExamsScreen({ studentId, refreshing, onRefresh }: ExamsScreenPro
 const styles = StyleSheet.create({
   segmented: {
     flexDirection: 'row',
-    padding: 3,
-    borderRadius: 12,
+    padding: 4,
+    borderRadius: 14,
     borderWidth: 1,
-    gap: 3,
+    gap: 6,
   },
   segBtn: {
     flex: 1,
-    paddingVertical: 8,
-    borderRadius: 9,
+    paddingVertical: 9,
+    paddingHorizontal: 8,
+    borderRadius: 10,
+    borderWidth: 1,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   panel: {
     borderRadius: 18,
