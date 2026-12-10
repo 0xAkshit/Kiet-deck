@@ -69,17 +69,24 @@ jobs:
             echo "generated=true" >> "$GITHUB_OUTPUT"
           fi
 
+          SHA1=$(keytool -list -v \
+            -keystore mobile/android/app/release.keystore \
+            -alias "$ALIAS" \
+            -storepass "$KS_PASS" | awk -F': ' '/SHA1:/{print $2; exit}' | tr -d '[:space:]')
+
           SHA256=$(keytool -list -v \
             -keystore mobile/android/app/release.keystore \
             -alias "$ALIAS" \
             -storepass "$KS_PASS" | awk -F': ' '/SHA256:/{print $2; exit}' | tr -d '[:space:]')
 
+          echo "sha1=$SHA1" >> "$GITHUB_OUTPUT"
           echo "sha256=$SHA256" >> "$GITHUB_OUTPUT"
           node mobile/scripts/configure-release-signing.mjs
 
           {
             echo "### KIET Deck Native Android APK Build"
             echo "- **Package Name:** \`in.edu.kiet.deck\`"
+            echo "- **SHA-1 (for Google Cloud Android OAuth):** \`$SHA1\`"
             echo "- **SHA-256 Fingerprint:** \`$SHA256\`"
           } >> "$GITHUB_STEP_SUMMARY"
 

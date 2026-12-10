@@ -177,7 +177,7 @@ export function AttendanceScreen({
 
   const eligibleCount = courses.filter((c) => {
     const d = c.studentCourseCompDetails?.[0];
-    return d && (d.presentLecture / Math.max(1, d.totalLecture)) * 100 >= 75;
+    return d && getAttendanceStats(d.presentLecture, d.totalLecture, 75).percentage >= 75;
   }).length;
   const condoneCount = courses.filter((c) => {
     const d = c.studentCourseCompDetails?.[0];
@@ -358,8 +358,8 @@ export function AttendanceScreen({
               <View style={{ flexDirection: 'row', gap: 8 }}>
                 {[
                   { label: 'Eligible ≥75%', count: eligibleCount, color: colors.safe },
-                  { label: 'Condone 65–75%', count: condoneCount, color: colors.warning },
-                  { label: 'At Risk <65%', count: dangerCount, color: colors.danger },
+                  { label: 'Condone 65–74%', count: condoneCount, color: colors.warning },
+                  { label: 'Risk <65%', count: dangerCount, color: colors.danger },
                 ].map((tile) => (
                   <View
                     key={tile.label}
@@ -369,8 +369,10 @@ export function AttendanceScreen({
                     ]}
                   >
                     <Text
-                      style={{ fontSize: isNarrow ? 10 : 11, fontWeight: '600', color: colors.textMuted }}
+                      style={{ fontSize: isNarrow ? 10 : 10.5, fontWeight: '600', color: colors.textMuted }}
                       numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.8}
                     >
                       {tile.label}
                     </Text>
@@ -458,7 +460,7 @@ export function AttendanceScreen({
                           </Text>
                           <Text
                             style={{ fontSize: 13.5, fontWeight: '700', color: colors.textPrimary, flex: 1 }}
-                            numberOfLines={1}
+                            numberOfLines={2}
                           >
                             {item.event.courseName}
                           </Text>

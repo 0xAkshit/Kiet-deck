@@ -30,7 +30,13 @@
     "plugins": [
       "expo-secure-store",
       "expo-web-browser",
-      "expo-sharing"
+      "expo-sharing",
+      [
+        "@react-native-google-signin/google-signin",
+        {
+          "iosUrlScheme": "com.googleusercontent.apps.489863908731-ch5n83p7646gmbk7rl63lcpogvemfqo0"
+        }
+      ]
     ]
   }
 }

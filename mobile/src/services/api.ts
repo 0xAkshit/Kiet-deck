@@ -1,3 +1,7 @@
+import {
+  GoogleSignin,
+  statusCodes,
+} from '@react-native-google-signin/google-signin';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import axios from 'axios';
 import { File, Paths } from 'expo-file-system';
@@ -52,6 +56,7 @@ export interface GoogleMobileStatus {
   configured: boolean;
   connected: boolean;
   email: string | null;
+  webClientId?: string | null;
 }
 
 export async function initializeSession(): Promise<{
@@ -264,6 +269,78 @@ export async function connectGoogleAccount(): Promise<{
   email: string | null;
   error?: string;
 }> {
+  const status = await getGoogleStatus();
+  const webClientId =
+    status.webClientId ||
+    '489863908731-ch5n83p7646gmbk7rl63lcpogvemfqo0.apps.googleusercontent.com';
+
+  // 1) Try native Android Google Sign-In sheet first (no browser redirect or "Continue?" dialog)
+  try {
+    GoogleSignin.configure({
+      webClientId,
+      offlineAccess: true,
+      forceCodeForRefreshToken: true,
+      hostedDomain: 'kiet.edu',
+      scopes: ['https://www.googleapis.com/auth/gmail.readonly'],
+    });
+    await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
+    let response = await GoogleSignin.signIn();
+
+    if (response.type === 'cancelled') {
+      return { connected: false, email: null, error: 'Google sign-in was cancelled.' };
+    }
+
+    if (
+      response.data &&
+      !response.data.scopes?.includes('https://www.googleapis.com/auth/gmail.readonly')
+    ) {
+      const added = await GoogleSignin.addScopes({
+        scopes: ['https://www.googleapis.com/auth/gmail.readonly'],
+      });
+      if (added && added.type === 'success') {
+        response = added;
+      }
+    }
+
+    const serverAuthCode = response.type === 'success' ? response.data?.serverAuthCode : null;
+    if (serverAuthCode) {
+      const exchangeRes = await axios.post<{ ok: boolean; gsid: string; email: string }>(
+        `${API_BASE}/api/auth/google/native`,
+        { serverAuthCode },
+        { timeout: 15000 }
+      );
+      const { gsid, email } = exchangeRes.data || {};
+      if (gsid) {
+        memGoogleSession = gsid;
+        memGoogleEmail = email || response.data?.user?.email || 'KIET Gmail';
+        await Promise.all([
+          SecureStore.setItemAsync(GOOGLE_SESSION_KEY, memGoogleSession),
+          SecureStore.setItemAsync(GOOGLE_EMAIL_KEY, memGoogleEmail),
+        ]);
+        return { connected: true, email: memGoogleEmail };
+      }
+    }
+  } catch (err: any) {
+    const code = err?.code;
+    if (code === statusCodes.SIGN_IN_CANCELLED) {
+      return { connected: false, email: null, error: 'Google sign-in was cancelled.' };
+    }
+    // If Android OAuth Client SHA-1 is not yet added (DEVELOPER_ERROR / code 10),
+    // seamlessly fall back to Chrome Custom Tabs OAuth instead of failing.
+    const isConfigMissing =
+      String(code) === '10' ||
+      String(code) === 'DEVELOPER_ERROR' ||
+      String(err?.message || '').includes('DEVELOPER_ERROR');
+    if (!isConfigMissing && code !== statusCodes.PLAY_SERVICES_NOT_AVAILABLE) {
+      return {
+        connected: false,
+        email: null,
+        error: err?.response?.data?.message || err?.message || 'Google sign-in failed.',
+      };
+    }
+  }
+
+  // 2) Browser fallback when Android OAuth SHA-1 isn't registered yet
   const redirectUrl = 'kietdeck://auth';
   const authUrl = `${API_BASE}/api/auth/google/start?platform=mobile`;
   const result = await WebBrowser.openAuthSessionAsync(authUrl, redirectUrl);
@@ -301,6 +378,7 @@ export async function disconnectGoogleAccount(): Promise<void> {
   await Promise.all([
     SecureStore.deleteItemAsync(GOOGLE_SESSION_KEY),
     SecureStore.deleteItemAsync(GOOGLE_EMAIL_KEY),
+    GoogleSignin.signOut().catch(() => {}),
   ]);
 }
 

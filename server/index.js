@@ -172,6 +172,7 @@ app.get('/api/auth/google/status', (req, res) => {
     configured: Boolean(GOOGLE_CLIENT_ID && GOOGLE_CLIENT_SECRET),
     connected: Boolean(session),
     email: session?.email || null,
+    webClientId: GOOGLE_CLIENT_ID || null,
   });
 });
 
@@ -318,6 +319,55 @@ app.get('/api/auth/google/callback', async (req, res) => {
     const codeTag =
       err?.codeTag || (typeof gErr?.error === 'string' ? gErr.error : 'oauth_failed');
     return sendMobileOrRedirect(failRedirect(codeTag), true);
+  }
+});
+
+app.post('/api/auth/google/native', async (req, res) => {
+  const { serverAuthCode } = req.body || {};
+  if (!GOOGLE_CLIENT_ID || !GOOGLE_CLIENT_SECRET) {
+    return res.status(400).json({ message: 'Google OAuth is not configured on the server.' });
+  }
+  if (typeof serverAuthCode !== 'string' || !serverAuthCode.trim()) {
+    return res.status(400).json({ message: 'Missing serverAuthCode.' });
+  }
+
+  try {
+    const tokenRes = await axios.post(
+      'https://oauth2.googleapis.com/token',
+      new URLSearchParams({
+        code: serverAuthCode.trim(),
+        client_id: GOOGLE_CLIENT_ID,
+        client_secret: GOOGLE_CLIENT_SECRET,
+        grant_type: 'authorization_code',
+      }).toString(),
+      { headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, timeout: 15000 }
+    );
+
+    const { access_token, refresh_token, expires_in } = tokenRes.data || {};
+    if (!access_token) {
+      return res.status(400).json({ message: 'Google token response missing access_token.' });
+    }
+
+    const userRes = await axios.get('https://www.googleapis.com/oauth2/v2/userinfo', {
+      headers: { Authorization: `Bearer ${access_token}` },
+      timeout: 10000,
+    });
+
+    const session = {
+      accessToken: access_token,
+      refreshToken: refresh_token || null,
+      expiresAt: Date.now() + (expires_in || 3500) * 1000,
+      email: userRes.data?.email || 'KIET Gmail',
+    };
+
+    const sealed = setGoogleSessionCookie(req, res, session);
+    res.json({ ok: true, gsid: sealed, email: session.email });
+  } catch (err) {
+    const gErr = err?.response?.data;
+    console.log('[GOOGLE NATIVE ERR]', gErr || err.message);
+    res.status(400).json({
+      message: gErr?.error_description || gErr?.error || err.message || 'Native Google sign-in failed.',
+    });
   }
 });
 
