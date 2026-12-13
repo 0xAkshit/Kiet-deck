@@ -86,9 +86,12 @@ export function LoginScreen({ onAuthenticated, sessionNotice }: LoginScreenProps
         onAuthenticated();
         return true;
       } catch (err: any) {
+        const rawData = err?.response?.data;
         const msg =
-          err?.response?.data?.error?.reason ||
-          err?.response?.data?.message ||
+          rawData?.error?.reason ||
+          rawData?.error?.message ||
+          rawData?.message ||
+          (typeof rawData === 'string' && rawData.trim() ? rawData : null) ||
           err?.message ||
           'OTP verification failed.';
         setError(String(msg));
@@ -181,9 +184,12 @@ export function LoginScreen({ onAuthenticated, sessionNotice }: LoginScreenProps
         onAuthenticated();
       }
     } catch (err: any) {
+      const rawData = err?.response?.data;
       const msg =
-        err?.response?.data?.error?.reason ||
-        err?.response?.data?.message ||
+        rawData?.error?.reason ||
+        rawData?.error?.message ||
+        rawData?.message ||
+        (typeof rawData === 'string' && rawData.trim() ? rawData : null) ||
         err?.message ||
         'Sign-in failed. Verify your credentials or open sample student data.';
       setError(String(msg));

@@ -4,6 +4,7 @@ import {
 } from '@react-native-google-signin/google-signin';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import axios from 'axios';
+import CryptoJS from 'crypto-js';
 import { File, Paths } from 'expo-file-system';
 import * as SecureStore from 'expo-secure-store';
 import * as Sharing from 'expo-sharing';
@@ -38,6 +39,28 @@ import {
 
 export const API_BASE =
   process.env.EXPO_PUBLIC_API_URL || 'https://kiet-deck.vercel.app';
+
+const CYBERVIDYA_ORIGIN = 'https://kiet.cybervidya.net';
+const CYBERVIDYA_BASE = `${CYBERVIDYA_ORIGIN}/api`;
+
+const CYBERVIDYA_HEADERS = {
+  Accept: 'application/json, text/plain, */*',
+  Origin: CYBERVIDYA_ORIGIN,
+  Referer: `${CYBERVIDYA_ORIGIN}/`,
+  'User-Agent':
+    'Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
+};
+
+const AES_KEY = CryptoJS.enc.Base64.parse('NPdLWA5w7yFQhPeUuKmO/A==');
+const AES_IV = CryptoJS.enc.Base64.parse('bV5V6nK4phvQG9ZhkAjugQ==');
+
+function encryptCredential(plainText: string): string {
+  return CryptoJS.AES.encrypt(plainText, AES_KEY, {
+    iv: AES_IV,
+    mode: CryptoJS.mode.CBC,
+    padding: CryptoJS.pad.Pkcs7,
+  }).toString();
+}
 
 const TOKEN_KEY = 'cp_auth_token';
 const UID_KEY = 'cp_auth_uid';
@@ -104,10 +127,13 @@ export function getProfilePhotoRequest(photoUrl?: string): {
   headers?: Record<string, string>;
 } | null {
   if (memDemo || !photoUrl || !memToken) return null;
-  const qs = `url=${encodeURIComponent(photoUrl)}`;
+  const resolvedUrl = photoUrl.startsWith('http')
+    ? photoUrl
+    : `${CYBERVIDYA_ORIGIN}${photoUrl.startsWith('/') ? '' : '/'}${photoUrl}`;
   return {
-    uri: `${API_BASE}/api/profile-photo?${qs}`,
+    uri: resolvedUrl,
     headers: {
+      ...CYBERVIDYA_HEADERS,
       Authorization: memToken,
       ...(memUid ? { UID: memUid } : {}),
     },
@@ -214,7 +240,8 @@ async function emitAuthExpired() {
 }
 
 const proxyClient = axios.create({
-  baseURL: `${API_BASE}/api/cybervidya`,
+  baseURL: CYBERVIDYA_BASE,
+  headers: CYBERVIDYA_HEADERS,
   timeout: 15000,
 });
 
@@ -416,13 +443,34 @@ export async function loginWithCredentials(
   password: string
 ): Promise<LoginResult> {
   const res = await axios.post(
-    `${API_BASE}/api/auth/login`,
-    { userName, password },
-    { timeout: 15000 }
+    `${CYBERVIDYA_BASE}/auth/encrypt/login`,
+    {
+      userName: encryptCredential(userName),
+      password: encryptCredential(password),
+      device: 'WEB',
+      version: null,
+      reCaptchaToken: null,
+    },
+    {
+      headers: {
+        ...CYBERVIDYA_HEADERS,
+        'Content-Type': 'application/json',
+      },
+      timeout: 15000,
+    }
   );
   const payload = res.data;
   const inner = payload?.data;
-  const cookie = res.headers['x-cyber-cookie'];
+  const rawSetCookie = res.headers['set-cookie'] as string[] | string | undefined;
+  let cookie: string | undefined;
+  if (Array.isArray(rawSetCookie) && rawSetCookie.length > 0) {
+    cookie = rawSetCookie.map((c) => String(c).split(';')[0]).join('; ');
+  } else if (typeof rawSetCookie === 'string' && rawSetCookie.trim()) {
+    cookie = rawSetCookie
+      .split(/,(?=\s*[^;]+=[^;]+)/)
+      .map((c) => c.split(';')[0].trim())
+      .join('; ');
+  }
 
   if (inner?.tfaEnable || inner?.transactionId || payload?.transactionId) {
     return {
@@ -458,9 +506,21 @@ export async function verifyLoginOtp(
   cookie?: string
 ): Promise<LoginResult> {
   const res = await axios.post(
-    `${API_BASE}/api/auth/verify-otp`,
-    { otp, transactionId, cookie },
-    { timeout: 15000 }
+    `${CYBERVIDYA_BASE}/auth/verify/otp`,
+    {
+      otp,
+      transactionId: transactionId || '',
+      device: 'WEB',
+      version: null,
+    },
+    {
+      headers: {
+        ...CYBERVIDYA_HEADERS,
+        'Content-Type': 'application/json',
+        ...(cookie ? { Cookie: cookie } : {}),
+      },
+      timeout: 15000,
+    }
   );
   const payload = res.data;
   const inner = payload?.data;
@@ -477,9 +537,15 @@ export async function verifyLoginOtp(
 
 export async function resendLoginOtp(transactionId: string): Promise<string> {
   const res = await axios.post(
-    `${API_BASE}/api/auth/regenerate-otp`,
-    { transactionId },
-    { timeout: 15000 }
+    `${CYBERVIDYA_BASE}/auth/regenerateOTP`,
+    { transactionId: transactionId || '' },
+    {
+      headers: {
+        ...CYBERVIDYA_HEADERS,
+        'Content-Type': 'application/json',
+      },
+      timeout: 15000,
+    }
   );
   return res.data?.message || 'OTP resent.';
 }
@@ -655,9 +721,12 @@ export async function downloadHallTicket(id: number, title: string): Promise<voi
 
   if (!memToken) throw new Error('Not authenticated');
   const dest = new File(Paths.cache, `${safeName}.pdf`);
-  const url = `${API_BASE}/api/hall-ticket/download/${id}?title=${encodeURIComponent(title)}`;
+  const url = `${CYBERVIDYA_BASE}/report/pdf/exam/student/hall-ticket/download/${encodeURIComponent(
+    String(id)
+  )}`;
   const downloaded = await File.downloadFileAsync(url, dest, {
     headers: {
+      ...CYBERVIDYA_HEADERS,
       Authorization: memToken,
       ...(memUid ? { UID: memUid } : {}),
     },
