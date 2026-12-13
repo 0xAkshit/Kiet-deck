@@ -1,7 +1,20 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import axios from 'axios';
-import { ArrowRight, CheckCircle2, ClipboardPaste, Eye, EyeOff, KeyRound, Lock, User } from 'lucide-react';
+import {
+  ArrowRight,
+  CheckCircle2,
+  ClipboardPaste,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Lock,
+  MapPin,
+  Smartphone,
+  User,
+  X,
+} from 'lucide-react';
 import { loginWithCredentials, resendLoginOtp, setDemoMode, verifyLoginOtp } from '../services/api';
+import { FindSeatPanel } from './FindSeatPanel';
 
 interface LoginViewProps {
   onAuthenticated: () => void;
@@ -37,6 +50,7 @@ export function LoginView({ onAuthenticated, sessionNotice, onOpenLegal }: Login
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [showSeatFinder, setShowSeatFinder] = useState(false);
   const submittingOtpRef = useRef(false);
 
   const loadGoogleStatus = useCallback(async () => {
@@ -72,12 +86,18 @@ export function LoginView({ onAuthenticated, sessionNotice, onOpenLegal }: Login
         onAuthenticated();
         return true;
       } catch (err: any) {
-        const msg =
-          err?.response?.data?.error?.reason ||
-          err?.response?.data?.message ||
-          err?.message ||
-          'OTP verification failed.';
-        setError(String(msg));
+        if (err?.response?.status === 403) {
+          setError(
+            'CyberVidya is blocking cloud server logins (403). Use the KIET Deck Android App (direct phone connection) or Find Exam Seat below.'
+          );
+        } else {
+          const msg =
+            err?.response?.data?.error?.reason ||
+            err?.response?.data?.message ||
+            err?.message ||
+            'OTP verification failed.';
+          setError(String(msg));
+        }
         return false;
       } finally {
         setLoading(false);
@@ -166,12 +186,18 @@ export function LoginView({ onAuthenticated, sessionNotice, onOpenLegal }: Login
         onAuthenticated();
       }
     } catch (err: any) {
-      const msg =
-        err?.response?.data?.error?.reason ||
-        err?.response?.data?.message ||
-        err?.message ||
-        'Sign-in failed. Verify your credentials or open sample student data.';
-      setError(String(msg));
+      if (err?.response?.status === 403) {
+        setError(
+          'CyberVidya is blocking cloud server logins (403). Use the KIET Deck Android App (direct phone connection) or Find Exam Seat below.'
+        );
+      } else {
+        const msg =
+          err?.response?.data?.error?.reason ||
+          err?.response?.data?.message ||
+          err?.message ||
+          'Sign-in failed. Verify your credentials or open sample student data.';
+        setError(String(msg));
+      }
     } finally {
       setLoading(false);
     }
@@ -252,7 +278,7 @@ export function LoginView({ onAuthenticated, sessionNotice, onOpenLegal }: Login
 
   return (
     <div className="login-canvas">
-      <div className="view-enter" style={{ width: '100%', maxWidth: 430 }}>
+      <div className="view-enter" style={{ width: '100%', maxWidth: showSeatFinder ? 640 : 430 }}>
         <div
           style={{
             display: 'flex',
@@ -544,6 +570,51 @@ export function LoginView({ onAuthenticated, sessionNotice, onOpenLegal }: Login
             </form>
           )}
         </div>
+
+        <div
+          style={{
+            marginTop: 14,
+            display: 'grid',
+            gridTemplateColumns: '1fr 1fr',
+            gap: 8,
+          }}
+        >
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={() => setShowSeatFinder((v) => !v)}
+            style={{
+              height: 40,
+              fontSize: '0.82rem',
+              borderColor: showSeatFinder ? 'var(--accent)' : undefined,
+              background: showSeatFinder ? 'var(--accent-soft)' : undefined,
+            }}
+          >
+            {showSeatFinder ? <X size={14} /> : <MapPin size={14} style={{ color: 'var(--accent)' }} />}
+            {showSeatFinder ? 'Close Seat Finder' : 'Find Exam Seat'}
+          </button>
+
+          <a
+            href="https://github.com/0xAkshit/Kiet-deck/releases/latest/download/KIET-Deck-latest.apk"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="btn btn-ghost"
+            style={{
+              height: 40,
+              fontSize: '0.82rem',
+              textDecoration: 'none',
+            }}
+          >
+            <Smartphone size={14} style={{ color: 'var(--accent)' }} />
+            Android APK
+          </a>
+        </div>
+
+        {showSeatFinder && (
+          <div style={{ marginTop: 14 }}>
+            <FindSeatPanel />
+          </div>
+        )}
 
         <div
           style={{
