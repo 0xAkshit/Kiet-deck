@@ -682,6 +682,22 @@ app.get('/api/hall-ticket/download/:id', async (req, res) => {
 
 const FINDMYSEAT_BASE = 'https://findmyseat.duckdns.org';
 
+app.get('/api/seating/exam-dates', async (_req, res) => {
+  try {
+    const response = await axios.get(`${FINDMYSEAT_BASE}/api/exam-dates`, {
+      headers: { Accept: 'application/json' },
+      timeout: 10000,
+    });
+    res.status(response.status).json(response.data);
+  } catch (err) {
+    const status = err.response?.status || 502;
+    res.status(status).json({
+      dates: [],
+      error: err.message || 'FindMySeat server unreachable',
+    });
+  }
+});
+
 app.get('/api/seating/exams', async (_req, res) => {
   try {
     const response = await axios.get(`${FINDMYSEAT_BASE}/api/exams`, {
@@ -699,7 +715,7 @@ app.get('/api/seating/exams', async (_req, res) => {
 });
 
 app.post('/api/seating/search', async (req, res) => {
-  const { roll_number, course, department, year_semester, exam_id } = req.body || {};
+  const { roll_number, course, department, year_semester, exam_date, exam_id } = req.body || {};
   try {
     const response = await axios.post(
       `${FINDMYSEAT_BASE}/api/search`,
@@ -708,7 +724,7 @@ app.post('/api/seating/search', async (req, res) => {
         course: String(course || '').trim(),
         department: String(department || '').trim(),
         year_semester: String(year_semester || '').trim(),
-        exam_id: exam_id ?? null,
+        ...(exam_date ? { exam_date: String(exam_date).trim() } : { exam_id: exam_id ?? null }),
       },
       {
         headers: {

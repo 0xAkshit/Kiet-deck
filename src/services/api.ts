@@ -4,7 +4,6 @@ import {
   ExamSchedule,
   ExamScoreResponse,
   ExamSession,
-  FindSeatExam,
   FindSeatSearchResponse,
   HallTicketOption,
   Lecture,
@@ -431,40 +430,38 @@ export async function downloadHallTicket(id: number, title: string): Promise<voi
   URL.revokeObjectURL(url);
 }
 
-export async function getFindSeatExams(): Promise<{
-  exams: FindSeatExam[];
+export async function getFindSeatDates(): Promise<{
+  dates: string[];
   offline?: boolean;
 }> {
   if (isDemoMode()) {
-    return {
-      exams: [
-        {
-          id: 901,
-          name: 'MSE 1 MORNING SHIFT (10:00 AM - 12:00 PM) - SAMPLE PLAN',
-        },
-      ],
-    };
+    const t0 = new Date();
+    const t1 = new Date();
+    t1.setDate(t0.getDate() + 1);
+    const t2 = new Date();
+    t2.setDate(t0.getDate() + 3);
+    return { dates: [formatYMD(t0), formatYMD(t1), formatYMD(t2)] };
   }
   try {
-    const res = await axios.get<{ exams?: FindSeatExam[]; error?: string }>(
-      '/api/seating/exams',
+    const res = await axios.get<{ dates?: string[]; error?: string }>(
+      '/api/seating/exam-dates',
       { timeout: 10000 }
     );
     if (res.data?.error) {
-      return { exams: [], offline: true };
+      return { dates: [], offline: true };
     }
-    return { exams: Array.isArray(res.data?.exams) ? res.data.exams : [] };
+    return { dates: Array.isArray(res.data?.dates) ? res.data.dates : [] };
   } catch {
-    return { exams: [], offline: true };
+    return { dates: [], offline: true };
   }
 }
 
 export async function searchFindSeat(params: {
   roll_number: string;
+  exam_date: string;
   course?: string;
   department?: string;
   year_semester?: string;
-  exam_id?: number | string | null;
 }): Promise<FindSeatSearchResponse> {
   if (isDemoMode()) {
     return {
@@ -474,18 +471,18 @@ export async function searchFindSeat(params: {
         floor: '3rd Floor',
         room: 'E-412',
         seat: 'R4 · C3',
-        exam_name: 'MSE 1 MORNING SHIFT (10:00 AM - 12:00 PM) - SAMPLE PLAN',
+        exam_name: 'ESE ODD SEM 2026-27 (SAMPLE PLAN)',
         roll_number: params.roll_number || DEMO_USER_DETAILS.registrationNumber,
-        exam_date: 'Today',
-        exam_time: '10:00 AM – 12:00 PM',
+        exam_date: params.exam_date || formatYMD(new Date()),
+        exam_time: '01:30 PM – 04:30 PM',
         course: params.course || DEMO_USER_DETAILS.degreeName,
         department: params.department || DEMO_USER_DETAILS.branchShortName,
         year_semester: params.year_semester || DEMO_USER_DETAILS.semesterName,
         seat_position: { block: 1, row: 4, col: 3 },
         seat_grid: { rows: 6, cols: 5 },
         seat_blocks: [
-          { block: 1, rows: 6, cols: 5, col_gaps: [2] },
-          { block: 2, rows: 6, cols: 4, col_gaps: [2] },
+          { block: 1, rows: 6, cols: 5, col_start: 1, col_gaps: [2] },
+          { block: 2, rows: 6, cols: 4, col_start: 6, col_gaps: [2] },
         ],
       },
     };
@@ -499,7 +496,7 @@ export async function searchFindSeat(params: {
         course: (params.course || '').trim(),
         department: (params.department || '').trim(),
         year_semester: (params.year_semester || '').trim(),
-        exam_id: params.exam_id ?? null,
+        exam_date: params.exam_date.trim(),
       },
       { timeout: 12000, validateStatus: () => true }
     );

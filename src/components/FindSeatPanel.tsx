@@ -1,8 +1,11 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   Building2,
+  Calendar,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   Grid,
   Hash,
@@ -10,28 +13,65 @@ import {
   RefreshCw,
   Search,
 } from 'lucide-react';
-import { getFindSeatExams, searchFindSeat } from '../services/api';
-import {
-  FindSeatBlock,
-  FindSeatExam,
-  FindSeatResult,
-  UserDetails,
-} from '../types';
+import { getFindSeatDates, searchFindSeat } from '../services/api';
+import { FindSeatBlock, FindSeatResult, UserDetails } from '../types';
 
 interface FindSeatPanelProps {
   userDetails?: UserDetails | null;
 }
 
 const MAX_SEAT_BOXES = 400;
+const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+function toIsoDate(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function parseIsoDate(iso: string): Date | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso.trim());
+  if (!m) return null;
+  return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+}
+
+function formatShortChip(iso: string): { top: string; sub: string } {
+  const d = parseIsoDate(iso);
+  if (!d) return { top: iso, sub: '' };
+  return {
+    top: d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }),
+    sub: d.toLocaleDateString('en-US', { weekday: 'short' }),
+  };
+}
+
+function formatPrettyDate(iso: string): string {
+  const d = parseIsoDate(iso);
+  if (!d) return iso;
+  return d.toLocaleDateString('en-IN', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+}
 
 export function FindSeatPanel({ userDetails }: FindSeatPanelProps) {
   const defaultId =
     userDetails?.registrationNumber?.trim() || userDetails?.rollNumber?.trim() || '';
 
-  const [exams, setExams] = useState<FindSeatExam[]>([]);
-  const [selectedExamId, setSelectedExamId] = useState<number | ''>('');
-  const [loadingExams, setLoadingExams] = useState(true);
+  const todayIso = useMemo(() => toIsoDate(new Date()), []);
+
+  const [examDates, setExamDates] = useState<string[]>([]);
+  const [selectedDate, setSelectedDate] = useState<string>('');
+  const [loadingDates, setLoadingDates] = useState(true);
   const [serverOffline, setServerOffline] = useState(false);
+
+  const [showCalendar, setShowCalendar] = useState(false);
+  const [viewMonth, setViewMonth] = useState<Date>(() => {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), 1);
+  });
 
   const [rollNumber, setRollNumber] = useState(defaultId);
   const [course, setCourse] = useState(userDetails?.degreeName || '');
@@ -51,105 +91,146 @@ export function FindSeatPanel({ userDetails }: FindSeatPanelProps) {
     }
   }, [defaultId, rollNumber]);
 
-  const loadExamList = useCallback(async () => {
-    setLoadingExams(true);
+  const runSearch = useCallback(
+    async (dateOverride?: string, rollOverride?: string) => {
+      const targetRoll = (rollOverride ?? rollNumber).trim();
+      const targetDate = (dateOverride ?? selectedDate).trim();
+
+      if (!targetRoll || targetRoll.length < 3) {
+        setNotice({ kind: 'error', text: 'Please enter a valid Roll Number or Reg No.' });
+        return;
+      }
+      if (!targetDate) {
+        setNotice({ kind: 'info', text: 'Select your exam date to find your seat.' });
+        return;
+      }
+
+      setSearching(true);
+      setNotice(null);
+
+      const res = await searchFindSeat({
+        roll_number: targetRoll,
+        exam_date: targetDate,
+        course,
+        department,
+        year_semester: yearSemester,
+      });
+
+      setSearching(false);
+
+      if (res.status === 'ok' && res.result) {
+        setResult(res.result);
+        return;
+      }
+
+      setResult(null);
+
+      switch (res.status) {
+        case 'no_exam':
+          setNotice({
+            kind: 'warning',
+            text:
+              res.message ||
+              `No exam scheduled on ${formatPrettyDate(targetDate)}. Choose another date.`,
+          });
+          break;
+        case 'need_more':
+          setShowOptional(true);
+          setNotice({
+            kind: 'info',
+            text:
+              res.message ||
+              'Multiple matches found. Fill Course, Branch or Semester below and try again.',
+          });
+          break;
+        case 'not_found':
+          setNotice({
+            kind: 'warning',
+            text:
+              res.message ||
+              'No seat found for this roll number on this date (activity-based exam or no exam today).',
+          });
+          break;
+        case 'no_active_plan':
+          setNotice({
+            kind: 'warning',
+            text: res.message || 'Seating plans have not been published yet.',
+          });
+          break;
+        case 'rate_limited':
+          setNotice({
+            kind: 'warning',
+            text: res.message || 'Too many requests. Please wait a moment and try again.',
+          });
+          break;
+        default:
+          setNotice({
+            kind: 'error',
+            text: res.message || 'Could not look up your seat right now.',
+          });
+      }
+    },
+    [course, department, rollNumber, selectedDate, yearSemester]
+  );
+
+  const loadDates = useCallback(async () => {
+    setLoadingDates(true);
     setServerOffline(false);
-    const res = await getFindSeatExams();
-    setExams(res.exams);
+    const res = await getFindSeatDates();
+    const sorted = [...res.dates].sort();
+    setExamDates(sorted);
     setServerOffline(!!res.offline);
-    if (res.exams.length === 1) {
-      setSelectedExamId(res.exams[0].id);
-    } else if (res.exams.length > 1) {
-      setSelectedExamId((prev) =>
-        prev && res.exams.some((e) => e.id === Number(prev)) ? prev : ''
-      );
+
+    if (sorted.length > 0) {
+      const nextUpcoming = sorted.find((d) => d >= todayIso) || sorted[0];
+      setSelectedDate((prev) => (prev && sorted.includes(prev) ? prev : nextUpcoming));
+      const parsed = parseIsoDate(nextUpcoming);
+      if (parsed) {
+        setViewMonth(new Date(parsed.getFullYear(), parsed.getMonth(), 1));
+      }
     } else {
-      setSelectedExamId('');
+      setSelectedDate((prev) => prev || todayIso);
     }
-    setLoadingExams(false);
-  }, []);
+    setLoadingDates(false);
+  }, [todayIso]);
 
   useEffect(() => {
-    loadExamList();
-  }, [loadExamList]);
+    loadDates();
+  }, [loadDates]);
 
-  const handleSubmit = async (ev: React.FormEvent) => {
-    ev.preventDefault();
-    const trimmed = rollNumber.trim();
-    if (!trimmed) {
-      setNotice({ kind: 'error', text: 'Please enter your Roll Number or Reg No.' });
-      return;
-    }
-    if (exams.length > 1 && !selectedExamId) {
-      setNotice({ kind: 'info', text: 'Please select your examination shift.' });
-      return;
-    }
-
-    setSearching(true);
-    setNotice(null);
-
-    const res = await searchFindSeat({
-      roll_number: trimmed,
-      course,
-      department,
-      year_semester: yearSemester,
-      exam_id: selectedExamId || null,
-    });
-
-    setSearching(false);
-
-    if (res.status === 'ok' && res.result) {
-      setResult(res.result);
-      return;
-    }
-
-    setResult(null);
-
-    switch (res.status) {
-      case 'need_exam':
-        if (res.exams?.length) setExams(res.exams);
-        else loadExamList();
-        setNotice({
-          kind: 'info',
-          text: res.message || 'Multiple examinations found. Select yours above.',
-        });
-        break;
-      case 'need_more':
-        setShowOptional(true);
-        setNotice({
-          kind: 'info',
-          text:
-            res.message ||
-            'Multiple matches found. Fill Course, Branch or Semester below and try again.',
-        });
-        break;
-      case 'not_found':
-        setNotice({
-          kind: 'warning',
-          text:
-            res.message ||
-            'No seat found for this roll number. It may be an activity-based exam or you have no exam in this shift.',
-        });
-        break;
-      case 'no_active_plan':
-        setNotice({
-          kind: 'warning',
-          text: res.message || 'Seating plans have not been published yet.',
-        });
-        break;
-      case 'rate_limited':
-        setNotice({
-          kind: 'warning',
-          text: res.message || 'Too many requests. Please wait a moment and try again.',
-        });
-        break;
-      default:
-        setNotice({
-          kind: 'error',
-          text: res.message || 'Could not look up your seat right now.',
-        });
+  const handleSelectDate = (iso: string) => {
+    setSelectedDate(iso);
+    if (rollNumber.trim().length >= 3) {
+      runSearch(iso, rollNumber);
     }
   };
+
+  const handleSubmit = (ev: React.FormEvent) => {
+    ev.preventDefault();
+    runSearch();
+  };
+
+  const calendarWeeks = useMemo(() => {
+    const year = viewMonth.getFullYear();
+    const month = viewMonth.getMonth();
+    const firstWeekdayMon = (new Date(year, month, 1).getDay() + 6) % 7;
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+
+    const cells: (string | null)[] = [];
+    for (let i = 0; i < firstWeekdayMon; i++) cells.push(null);
+    for (let day = 1; day <= daysInMonth; day++) {
+      cells.push(toIsoDate(new Date(year, month, day)));
+    }
+    while (cells.length % 7 !== 0) cells.push(null);
+
+    const rows: (string | null)[][] = [];
+    for (let i = 0; i < cells.length; i += 7) {
+      rows.push(cells.slice(i, i + 7));
+    }
+    return rows;
+  }, [viewMonth]);
+
+  const examDateSet = useMemo(() => new Set(examDates), [examDates]);
 
   const renderRoomMap = (r: FindSeatResult) => {
     const pos = r.seat_position;
@@ -171,7 +252,15 @@ export function FindSeatPanel({ userDetails }: FindSeatPanelProps) {
 
     return (
       <div className="panel" style={{ display: 'grid', gap: 12 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: 8,
+          }}
+        >
           <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontWeight: 700, fontSize: '0.94rem' }}>
             <Grid size={16} style={{ color: 'var(--accent)' }} />
             Room Layout
@@ -212,6 +301,7 @@ export function FindSeatPanel({ userDetails }: FindSeatPanelProps) {
               const isMine = blk.block === myBlock;
               const colGaps = blk.col_gaps || [];
               const rowGaps = blk.row_gaps || [];
+              const colOffset = (blk.col_start || 1) - 1;
 
               return (
                 <div key={`blk-${blk.block}`} style={{ display: 'grid', gap: 6 }}>
@@ -248,14 +338,15 @@ export function FindSeatPanel({ userDetails }: FindSeatPanelProps) {
                             </span>
 
                             {Array.from({ length: blk.cols }, (_, cIdx) => {
-                              const colNum = cIdx + 1;
-                              const isMe = isMine && rowNum === pos.row && colNum === pos.col;
-                              const hasColGap = colNum < blk.cols && colGaps.includes(colNum);
+                              const localCol = cIdx + 1;
+                              const realCol = localCol + colOffset;
+                              const isMe = isMine && rowNum === pos.row && realCol === pos.col;
+                              const hasColGap = localCol < blk.cols && colGaps.includes(localCol);
 
                               return (
-                                <div key={`c-${colNum}`} style={{ display: 'inline-flex', alignItems: 'center' }}>
+                                <div key={`c-${realCol}`} style={{ display: 'inline-flex', alignItems: 'center' }}>
                                   <div
-                                    title={isMe ? 'Your Seat' : `Row ${rowNum} Col ${colNum}`}
+                                    title={isMe ? 'Your Seat' : `Row ${rowNum} Col ${realCol}`}
                                     className="mono"
                                     style={{
                                       width: 36,
@@ -274,7 +365,7 @@ export function FindSeatPanel({ userDetails }: FindSeatPanelProps) {
                                     }}
                                   >
                                     <span>R{rowNum}</span>
-                                    <span>C{colNum}</span>
+                                    <span>C{realCol}</span>
                                   </div>
                                   {hasColGap && <div style={{ width: 12 }} />}
                                 </div>
@@ -308,83 +399,17 @@ export function FindSeatPanel({ userDetails }: FindSeatPanelProps) {
           </div>
           <button
             type="button"
-            onClick={loadExamList}
+            onClick={loadDates}
             className="btn btn-ghost btn-sm"
-            title="Refresh published seating plans"
+            title="Refresh published exam dates"
           >
             <RefreshCw size={13} /> Refresh
           </button>
         </div>
 
-        {loadingExams ? (
-          <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
-            Checking published seating plans...
-          </div>
-        ) : serverOffline ? (
-          <div
-            style={{
-              padding: '10px 12px',
-              borderRadius: 10,
-              border: '1px solid var(--danger)',
-              background: 'var(--danger-soft)',
-              color: 'var(--danger)',
-              fontSize: '0.84rem',
-              fontWeight: 600,
-            }}
-          >
-            FindMySeat server unreachable right now. Click Refresh to retry.
-          </div>
-        ) : exams.length === 0 ? (
-          <div
-            style={{
-              padding: '10px 12px',
-              borderRadius: 10,
-              border: '1px solid var(--warning)',
-              background: 'var(--warning-soft)',
-              color: 'var(--warning)',
-              fontSize: '0.84rem',
-              fontWeight: 600,
-            }}
-          >
-            No active seating plan published yet. Check back closer to exam time.
-          </div>
-        ) : exams.length === 1 ? (
-          <div
-            style={{
-              padding: '9px 12px',
-              borderRadius: 10,
-              border: '1px solid var(--border-strong)',
-              background: 'var(--bg-elevated)',
-              fontSize: '0.82rem',
-              color: 'var(--text-secondary)',
-              fontWeight: 600,
-            }}
-          >
-            {exams[0].name}
-          </div>
-        ) : (
-          <div style={{ display: 'grid', gap: 6 }}>
-            <label style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-muted)' }}>
-              SELECT EXAMINATION
-            </label>
-            <select
-              className="input"
-              value={selectedExamId}
-              onChange={(e) => setSelectedExamId(e.target.value ? Number(e.target.value) : '')}
-            >
-              <option value="">Choose your examination</option>
-              {exams.map((ex) => (
-                <option key={ex.id} value={ex.id}>
-                  {ex.name}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
-
         <div style={{ display: 'grid', gap: 6 }}>
           <label htmlFor="seating-roll" style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-secondary)' }}>
-            Roll Number / Reg No
+            1. Roll Number / Reg No
           </label>
           <div style={{ position: 'relative' }}>
             <Hash
@@ -415,7 +440,10 @@ export function FindSeatPanel({ userDetails }: FindSeatPanelProps) {
               {regNo && (
                 <button
                   type="button"
-                  onClick={() => setRollNumber(regNo)}
+                  onClick={() => {
+                    setRollNumber(regNo);
+                    if (selectedDate) runSearch(selectedDate, regNo);
+                  }}
                   className="btn btn-ghost btn-sm"
                   style={{
                     borderColor: rollNumber === regNo ? 'var(--accent)' : undefined,
@@ -428,7 +456,10 @@ export function FindSeatPanel({ userDetails }: FindSeatPanelProps) {
               {univRoll && univRoll !== regNo && (
                 <button
                   type="button"
-                  onClick={() => setRollNumber(univRoll)}
+                  onClick={() => {
+                    setRollNumber(univRoll);
+                    if (selectedDate) runSearch(selectedDate, univRoll);
+                  }}
                   className="btn btn-ghost btn-sm"
                   style={{
                     borderColor: rollNumber === univRoll ? 'var(--accent)' : undefined,
@@ -438,6 +469,180 @@ export function FindSeatPanel({ userDetails }: FindSeatPanelProps) {
                   Univ Roll ({univRoll})
                 </button>
               )}
+            </div>
+          )}
+        </div>
+
+        <div style={{ display: 'grid', gap: 8 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <span style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-secondary)' }}>
+              2. Exam Date {selectedDate ? `· ${formatPrettyDate(selectedDate)}` : ''}
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowCalendar((v) => !v)}
+              className="btn btn-ghost btn-sm"
+              style={{
+                borderColor: showCalendar ? 'var(--accent)' : undefined,
+                background: showCalendar ? 'var(--accent-soft)' : undefined,
+              }}
+            >
+              <Calendar size={13} />
+              {showCalendar ? 'Hide Calendar' : 'Calendar'}
+            </button>
+          </div>
+
+          {loadingDates ? (
+            <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
+              Loading published exam dates...
+            </div>
+          ) : serverOffline ? (
+            <div
+              style={{
+                padding: '10px 12px',
+                borderRadius: 10,
+                border: '1px solid var(--danger)',
+                background: 'var(--danger-soft)',
+                color: 'var(--danger)',
+                fontSize: '0.84rem',
+                fontWeight: 600,
+              }}
+            >
+              FindMySeat server unreachable right now. Click Refresh to retry.
+            </div>
+          ) : examDates.length === 0 ? (
+            <div
+              style={{
+                padding: '10px 12px',
+                borderRadius: 10,
+                border: '1px solid var(--warning)',
+                background: 'var(--warning-soft)',
+                color: 'var(--warning)',
+                fontSize: '0.84rem',
+                fontWeight: 600,
+              }}
+            >
+              No exam dates published yet. You can still pick a date on the calendar.
+            </div>
+          ) : (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7 }}>
+              {examDates.map((iso) => {
+                const active = selectedDate === iso;
+                const { top, sub } = formatShortChip(iso);
+                return (
+                  <button
+                    key={iso}
+                    type="button"
+                    onClick={() => handleSelectDate(iso)}
+                    className="btn"
+                    style={{
+                      display: 'grid',
+                      gap: 1,
+                      padding: '7px 12px',
+                      borderRadius: 10,
+                      border: `1px solid ${active ? 'var(--accent)' : 'var(--border-strong)'}`,
+                      background: active
+                        ? 'linear-gradient(180deg, var(--accent-solid), var(--accent-hover))'
+                        : 'var(--bg-elevated)',
+                      color: active ? '#fff' : 'var(--text-primary)',
+                      cursor: 'pointer',
+                      textAlign: 'center',
+                    }}
+                  >
+                    <span className="mono" style={{ fontSize: '0.82rem', fontWeight: 700 }}>{top}</span>
+                    {sub && <span style={{ fontSize: '0.68rem', opacity: 0.85 }}>{sub}</span>}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {showCalendar && (
+            <div
+              style={{
+                padding: 12,
+                borderRadius: 12,
+                border: '1px solid var(--border-strong)',
+                background: 'var(--bg-elevated)',
+                display: 'grid',
+                gap: 8,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <button
+                  type="button"
+                  onClick={() => setViewMonth((m) => new Date(m.getFullYear(), m.getMonth() - 1, 1))}
+                  className="btn btn-ghost btn-sm"
+                >
+                  <ChevronLeft size={15} />
+                </button>
+                <strong style={{ fontSize: '0.88rem' }}>
+                  {viewMonth.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
+                </strong>
+                <button
+                  type="button"
+                  onClick={() => setViewMonth((m) => new Date(m.getFullYear(), m.getMonth() + 1, 1))}
+                  className="btn btn-ghost btn-sm"
+                >
+                  <ChevronRight size={15} />
+                </button>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 4 }}>
+                {WEEKDAYS.map((w) => (
+                  <div
+                    key={w}
+                    style={{ textAlign: 'center', fontSize: '0.68rem', fontWeight: 700, color: 'var(--text-muted)' }}
+                  >
+                    {w}
+                  </div>
+                ))}
+              </div>
+
+              {calendarWeeks.map((week, rIdx) => (
+                <div key={`wk-${rIdx}`} style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 4 }}>
+                  {week.map((iso, cIdx) => {
+                    if (!iso) return <div key={`blank-${rIdx}-${cIdx}`} style={{ height: 34 }} />;
+                    const isExamDay = examDateSet.has(iso);
+                    const isSelected = selectedDate === iso;
+                    const isToday = iso === todayIso;
+                    return (
+                      <button
+                        key={iso}
+                        type="button"
+                        onClick={() => handleSelectDate(iso)}
+                        className="mono"
+                        style={{
+                          height: 34,
+                          borderRadius: 8,
+                          border: `1px solid ${
+                            isSelected || isExamDay
+                              ? 'var(--accent)'
+                              : isToday
+                                ? 'var(--border-strong)'
+                                : 'var(--border)'
+                          }`,
+                          background: isSelected
+                            ? 'var(--accent-solid)'
+                            : isExamDay
+                              ? 'var(--accent-soft)'
+                              : 'var(--bg-surface)',
+                          color: isSelected
+                            ? '#fff'
+                            : isExamDay
+                              ? 'var(--accent)'
+                              : 'var(--text-secondary)',
+                          fontSize: '0.8rem',
+                          fontWeight: isSelected || isExamDay ? 700 : 500,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {Number(iso.slice(-2))}
+                      </button>
+                    );
+                  })}
+                </div>
+              ))}
             </div>
           )}
         </div>

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   ScrollView,
@@ -8,14 +8,9 @@ import {
   View,
 } from 'react-native';
 import { Feather, Ionicons } from '@expo/vector-icons';
-import { getFindSeatExams, searchFindSeat } from '../services/api';
+import { getFindSeatDates, searchFindSeat } from '../services/api';
 import { useTheme } from '../theme/ThemeContext';
-import {
-  FindSeatBlock,
-  FindSeatExam,
-  FindSeatResult,
-  UserDetails,
-} from '../types';
+import { FindSeatBlock, FindSeatResult, UserDetails } from '../types';
 import { FadeSlideView, ScalePressable } from './MotionViews';
 
 interface FindSeatPanelProps {
@@ -24,6 +19,40 @@ interface FindSeatPanelProps {
 }
 
 const MAX_SEAT_BOXES = 400;
+const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+function toIsoDate(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function parseIsoDate(iso: string): Date | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso.trim());
+  if (!m) return null;
+  return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+}
+
+function formatShortChip(iso: string): { top: string; sub: string } {
+  const d = parseIsoDate(iso);
+  if (!d) return { top: iso, sub: '' };
+  return {
+    top: d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }),
+    sub: d.toLocaleDateString('en-US', { weekday: 'short' }),
+  };
+}
+
+function formatPrettyDate(iso: string): string {
+  const d = parseIsoDate(iso);
+  if (!d) return iso;
+  return d.toLocaleDateString('en-IN', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+}
 
 export function FindSeatPanel({ userDetails, availableWidth }: FindSeatPanelProps) {
   const { colors } = useTheme();
@@ -31,10 +60,18 @@ export function FindSeatPanel({ userDetails, availableWidth }: FindSeatPanelProp
   const defaultId =
     userDetails?.registrationNumber?.trim() || userDetails?.rollNumber?.trim() || '';
 
-  const [exams, setExams] = useState<FindSeatExam[]>([]);
-  const [selectedExamId, setSelectedExamId] = useState<number | null>(null);
-  const [loadingExams, setLoadingExams] = useState(true);
+  const todayIso = useMemo(() => toIsoDate(new Date()), []);
+
+  const [examDates, setExamDates] = useState<string[]>([]);
+  const [selectedDate, setSelectedDate] = useState<string>('');
+  const [loadingDates, setLoadingDates] = useState(true);
   const [serverOffline, setServerOffline] = useState(false);
+
+  const [showCalendar, setShowCalendar] = useState(false);
+  const [viewMonth, setViewMonth] = useState<Date>(() => {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), 1);
+  });
 
   const [rollNumber, setRollNumber] = useState(defaultId);
   const [course, setCourse] = useState(userDetails?.degreeName || '');
@@ -54,107 +91,141 @@ export function FindSeatPanel({ userDetails, availableWidth }: FindSeatPanelProp
     }
   }, [defaultId, rollNumber]);
 
-  const loadExamList = useCallback(async () => {
-    setLoadingExams(true);
+  const runSearch = useCallback(
+    async (dateOverride?: string, rollOverride?: string) => {
+      const targetRoll = (rollOverride ?? rollNumber).trim();
+      const targetDate = (dateOverride ?? selectedDate).trim();
+
+      if (!targetRoll || targetRoll.length < 3) {
+        setNotice({ kind: 'error', text: 'Please enter a valid Roll Number or Reg No.' });
+        return;
+      }
+      if (!targetDate) {
+        setNotice({ kind: 'info', text: 'Tap an exam date above to look up your seat.' });
+        return;
+      }
+
+      setSearching(true);
+      setNotice(null);
+
+      const res = await searchFindSeat({
+        roll_number: targetRoll,
+        exam_date: targetDate,
+        course,
+        department,
+        year_semester: yearSemester,
+      });
+
+      setSearching(false);
+
+      if (res.status === 'ok' && res.result) {
+        setResult(res.result);
+        return;
+      }
+
+      setResult(null);
+
+      switch (res.status) {
+        case 'no_exam':
+          setNotice({
+            kind: 'warning',
+            text:
+              res.message ||
+              `No exam scheduled on ${formatPrettyDate(targetDate)}. Tap another date.`,
+          });
+          break;
+        case 'need_more':
+          setShowOptional(true);
+          setNotice({
+            kind: 'info',
+            text:
+              res.message ||
+              'Multiple matches found. Fill Course, Branch or Semester below and search again.',
+          });
+          break;
+        case 'not_found':
+          setNotice({
+            kind: 'warning',
+            text:
+              res.message ||
+              'No seat found for this roll number on this date (could be an activity-based exam or no exam today).',
+          });
+          break;
+        case 'no_active_plan':
+          setNotice({
+            kind: 'warning',
+            text: res.message || 'Seating plans have not been published yet.',
+          });
+          break;
+        case 'rate_limited':
+          setNotice({
+            kind: 'warning',
+            text: res.message || 'Too many requests. Please wait a moment and try again.',
+          });
+          break;
+        default:
+          setNotice({
+            kind: 'error',
+            text: res.message || 'Could not look up your seat right now.',
+          });
+      }
+    },
+    [course, department, rollNumber, selectedDate, yearSemester]
+  );
+
+  const loadDates = useCallback(async () => {
+    setLoadingDates(true);
     setServerOffline(false);
-    const res = await getFindSeatExams();
-    setExams(res.exams);
+    const res = await getFindSeatDates();
+    const sorted = [...res.dates].sort();
+    setExamDates(sorted);
     setServerOffline(!!res.offline);
-    if (res.exams.length === 1) {
-      setSelectedExamId(res.exams[0].id);
-    } else if (res.exams.length > 1) {
-      setSelectedExamId((prev) =>
-        prev && res.exams.some((e) => e.id === prev) ? prev : null
-      );
+
+    if (sorted.length > 0) {
+      const nextUpcoming = sorted.find((d) => d >= todayIso) || sorted[0];
+      setSelectedDate((prev) => (prev && sorted.includes(prev) ? prev : nextUpcoming));
+      const parsed = parseIsoDate(nextUpcoming);
+      if (parsed) {
+        setViewMonth(new Date(parsed.getFullYear(), parsed.getMonth(), 1));
+      }
     } else {
-      setSelectedExamId(null);
+      setSelectedDate((prev) => prev || todayIso);
     }
-    setLoadingExams(false);
-  }, []);
+    setLoadingDates(false);
+  }, [todayIso]);
 
   useEffect(() => {
-    loadExamList();
-  }, [loadExamList]);
+    loadDates();
+  }, [loadDates]);
 
-  const handleSearch = async () => {
-    const trimmed = rollNumber.trim();
-    if (!trimmed) {
-      setNotice({ kind: 'error', text: 'Please enter your Roll Number or Reg No.' });
-      return;
-    }
-    if (exams.length > 1 && !selectedExamId) {
-      setNotice({ kind: 'info', text: 'Please select your examination shift above.' });
-      return;
-    }
-
-    setSearching(true);
-    setNotice(null);
-
-    const res = await searchFindSeat({
-      roll_number: trimmed,
-      course,
-      department,
-      year_semester: yearSemester,
-      exam_id: selectedExamId,
-    });
-
-    setSearching(false);
-
-    if (res.status === 'ok' && res.result) {
-      setResult(res.result);
-      return;
-    }
-
-    setResult(null);
-
-    switch (res.status) {
-      case 'need_exam':
-        if (res.exams?.length) {
-          setExams(res.exams);
-        } else {
-          loadExamList();
-        }
-        setNotice({
-          kind: 'info',
-          text: res.message || 'Multiple examinations found. Select yours above.',
-        });
-        break;
-      case 'need_more':
-        setShowOptional(true);
-        setNotice({
-          kind: 'info',
-          text:
-            res.message ||
-            'Multiple matches found. Fill Course, Branch or Semester below and search again.',
-        });
-        break;
-      case 'not_found':
-        setNotice({
-          kind: 'warning',
-          text:
-            res.message ||
-            'No seat found for this roll number. It may be an activity-based exam or you have no exam in this shift.',
-        });
-        break;
-      case 'no_active_plan':
-        setNotice({
-          kind: 'warning',
-          text: res.message || 'Seating plans have not been published yet.',
-        });
-        break;
-      case 'rate_limited':
-        setNotice({
-          kind: 'warning',
-          text: res.message || 'Too many requests. Please wait a moment and try again.',
-        });
-        break;
-      default:
-        setNotice({
-          kind: 'error',
-          text: res.message || 'Could not look up your seat right now.',
-        });
+  const handleSelectDate = (iso: string) => {
+    setSelectedDate(iso);
+    if (rollNumber.trim().length >= 3) {
+      runSearch(iso, rollNumber);
     }
   };
+
+  const calendarWeeks = useMemo(() => {
+    const year = viewMonth.getFullYear();
+    const month = viewMonth.getMonth();
+    const firstWeekdayMon = (new Date(year, month, 1).getDay() + 6) % 7;
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+
+    const cells: (string | null)[] = [];
+    for (let i = 0; i < firstWeekdayMon; i++) cells.push(null);
+    for (let day = 1; day <= daysInMonth; day++) {
+      cells.push(toIsoDate(new Date(year, month, day)));
+    }
+    while (cells.length % 7 !== 0) cells.push(null);
+
+    const rows: (string | null)[][] = [];
+    for (let i = 0; i < cells.length; i += 7) {
+      rows.push(cells.slice(i, i + 7));
+    }
+    return rows;
+  }, [viewMonth]);
+
+  const examDateSet = useMemo(() => new Set(examDates), [examDates]);
 
   const renderRoomMap = (r: FindSeatResult) => {
     const pos = r.seat_position;
@@ -196,9 +267,20 @@ export function FindSeatPanel({ userDetails, availableWidth }: FindSeatPanelProp
           </View>
         </View>
 
-        {/* Front of room banner */}
-        <View style={[styles.screenBar, { backgroundColor: colors.elevated, borderColor: colors.borderStrong }]}>
-          <Text style={{ fontSize: 10.5, fontWeight: '800', letterSpacing: 1, color: colors.textMuted }}>
+        <View
+          style={[
+            styles.screenBar,
+            { backgroundColor: colors.elevated, borderColor: colors.borderStrong },
+          ]}
+        >
+          <Text
+            style={{
+              fontSize: 10.5,
+              fontWeight: '800',
+              letterSpacing: 1,
+              color: colors.textMuted,
+            }}
+          >
             FRONT OF ROOM / INVIGILATOR DESK
           </Text>
         </View>
@@ -212,6 +294,7 @@ export function FindSeatPanel({ userDetails, availableWidth }: FindSeatPanelProp
             const isMine = blk.block === myBlock;
             const colGaps = blk.col_gaps || [];
             const rowGaps = blk.row_gaps || [];
+            const colOffset = (blk.col_start || 1) - 1;
 
             return (
               <View key={`blk-${blk.block}`} style={{ gap: 6 }}>
@@ -249,12 +332,13 @@ export function FindSeatPanel({ userDetails, availableWidth }: FindSeatPanelProp
                           </Text>
 
                           {Array.from({ length: blk.cols }, (_, cIdx) => {
-                            const colNum = cIdx + 1;
-                            const isMe = isMine && rowNum === pos.row && colNum === pos.col;
-                            const hasColGap = colNum < blk.cols && colGaps.includes(colNum);
+                            const localCol = cIdx + 1;
+                            const realCol = localCol + colOffset;
+                            const isMe = isMine && rowNum === pos.row && realCol === pos.col;
+                            const hasColGap = localCol < blk.cols && colGaps.includes(localCol);
 
                             return (
-                              <React.Fragment key={`c-${colNum}`}>
+                              <React.Fragment key={`c-${realCol}`}>
                                 <View
                                   style={[
                                     styles.seatBox,
@@ -282,7 +366,7 @@ export function FindSeatPanel({ userDetails, availableWidth }: FindSeatPanelProp
                                       fontVariant: ['tabular-nums'],
                                     }}
                                   >
-                                    C{colNum}
+                                    C{realCol}
                                   </Text>
                                 </View>
                                 {hasColGap ? <View style={{ width: 12 }} /> : null}
@@ -304,7 +388,6 @@ export function FindSeatPanel({ userDetails, availableWidth }: FindSeatPanelProp
   };
 
   const stepCardWidth = (availableWidth - 32 - 10) / 2;
-
   const regNo = userDetails?.registrationNumber?.trim();
   const univRoll = userDetails?.rollNumber?.trim();
   const showQuickToggle = !!(regNo || univRoll);
@@ -316,7 +399,7 @@ export function FindSeatPanel({ userDetails, availableWidth }: FindSeatPanelProp
         <View
           style={[
             styles.panel,
-            { backgroundColor: colors.surface, borderColor: colors.border, gap: 12 },
+            { backgroundColor: colors.surface, borderColor: colors.border, gap: 14 },
           ]}
         >
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -327,104 +410,20 @@ export function FindSeatPanel({ userDetails, availableWidth }: FindSeatPanelProp
               </Text>
             </View>
             <ScalePressable
-              onPress={loadExamList}
-              style={[styles.refreshBtn, { backgroundColor: colors.elevated, borderColor: colors.border }]}
+              onPress={loadDates}
+              style={[
+                styles.refreshBtn,
+                { backgroundColor: colors.elevated, borderColor: colors.border },
+              ]}
             >
               <Feather name="refresh-cw" size={13} color={colors.textSecondary} />
             </ScalePressable>
           </View>
 
-          {/* Exam Status / Picker */}
-          {loadingExams ? (
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 4 }}>
-              <ActivityIndicator size="small" color={colors.accent} />
-              <Text style={{ fontSize: 12.5, color: colors.textMuted }}>
-                Checking published seating plans…
-              </Text>
-            </View>
-          ) : serverOffline ? (
-            <View
-              style={[
-                styles.alertBox,
-                { backgroundColor: colors.dangerSoft, borderColor: colors.danger },
-              ]}
-            >
-              <Feather name="wifi-off" size={14} color={colors.danger} />
-              <Text style={{ flex: 1, fontSize: 12.5, fontWeight: '600', color: colors.danger }}>
-                FindMySeat server unreachable right now. Pull to refresh or tap retry.
-              </Text>
-            </View>
-          ) : exams.length === 0 ? (
-            <View
-              style={[
-                styles.alertBox,
-                { backgroundColor: colors.warningSoft, borderColor: colors.warning },
-              ]}
-            >
-              <Feather name="clock" size={14} color={colors.warning} />
-              <Text style={{ flex: 1, fontSize: 12.5, fontWeight: '600', color: colors.warning }}>
-                No active seating plan published yet. Check back closer to exam time.
-              </Text>
-            </View>
-          ) : exams.length === 1 ? (
-            <View
-              style={[
-                styles.examPill,
-                { backgroundColor: colors.elevated, borderColor: colors.borderStrong },
-              ]}
-            >
-              <Feather name="file-text" size={13} color={colors.accent} />
-              <Text
-                numberOfLines={2}
-                style={{ flex: 1, fontSize: 12, fontWeight: '600', color: colors.textSecondary, lineHeight: 17 }}
-              >
-                {exams[0].name}
-              </Text>
-            </View>
-          ) : (
-            <View style={{ gap: 6 }}>
-              <Text style={{ fontSize: 12, fontWeight: '700', color: colors.textMuted }}>
-                SELECT EXAMINATION
-              </Text>
-              {exams.map((ex) => {
-                const active = selectedExamId === ex.id;
-                return (
-                  <ScalePressable
-                    key={ex.id}
-                    onPress={() => setSelectedExamId(ex.id)}
-                    style={[
-                      styles.examOption,
-                      {
-                        backgroundColor: active ? colors.accentSoft : colors.elevated,
-                        borderColor: active ? colors.accent : colors.border,
-                      },
-                    ]}
-                  >
-                    <Ionicons
-                      name={active ? 'radio-button-on' : 'radio-button-off'}
-                      size={15}
-                      color={active ? colors.accent : colors.textMuted}
-                    />
-                    <Text
-                      style={{
-                        flex: 1,
-                        fontSize: 12.5,
-                        fontWeight: active ? '700' : '600',
-                        color: active ? colors.textPrimary : colors.textSecondary,
-                      }}
-                    >
-                      {ex.name}
-                    </Text>
-                  </ScalePressable>
-                );
-              })}
-            </View>
-          )}
-
-          {/* Roll Number Input */}
+          {/* Step 1: Roll Number */}
           <View style={{ gap: 6 }}>
             <Text style={{ fontSize: 12.5, fontWeight: '700', color: colors.textSecondary }}>
-              Roll Number / Reg No
+              1. Roll Number / Reg No
             </Text>
             <View
               style={[
@@ -444,7 +443,7 @@ export function FindSeatPanel({ userDetails, availableWidth }: FindSeatPanelProp
                 placeholder="e.g. 202401100xxxxx"
                 placeholderTextColor={colors.textMuted}
                 returnKeyType="search"
-                onSubmitEditing={handleSearch}
+                onSubmitEditing={() => runSearch()}
                 style={[styles.input, { color: colors.textPrimary }]}
               />
               {rollNumber ? (
@@ -458,7 +457,10 @@ export function FindSeatPanel({ userDetails, availableWidth }: FindSeatPanelProp
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 2 }}>
                 {regNo ? (
                   <ScalePressable
-                    onPress={() => setRollNumber(regNo)}
+                    onPress={() => {
+                      setRollNumber(regNo);
+                      if (selectedDate) runSearch(selectedDate, regNo);
+                    }}
                     style={[
                       styles.chipBtn,
                       {
@@ -474,7 +476,10 @@ export function FindSeatPanel({ userDetails, availableWidth }: FindSeatPanelProp
                 ) : null}
                 {univRoll && univRoll !== regNo ? (
                   <ScalePressable
-                    onPress={() => setRollNumber(univRoll)}
+                    onPress={() => {
+                      setRollNumber(univRoll);
+                      if (selectedDate) runSearch(selectedDate, univRoll);
+                    }}
                     style={[
                       styles.chipBtn,
                       {
@@ -492,10 +497,231 @@ export function FindSeatPanel({ userDetails, availableWidth }: FindSeatPanelProp
             ) : null}
           </View>
 
+          {/* Step 2: Pick Exam Date */}
+          <View style={{ gap: 8 }}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+              <Text style={{ fontSize: 12.5, fontWeight: '700', color: colors.textSecondary }}>
+                2. Exam Date {selectedDate ? `· ${formatPrettyDate(selectedDate)}` : ''}
+              </Text>
+              <ScalePressable
+                onPress={() => setShowCalendar((v) => !v)}
+                style={[
+                  styles.calToggleBtn,
+                  {
+                    backgroundColor: showCalendar ? colors.accentSoft : colors.elevated,
+                    borderColor: showCalendar ? colors.accent : colors.border,
+                  },
+                ]}
+              >
+                <Feather
+                  name="calendar"
+                  size={12}
+                  color={showCalendar ? colors.accent : colors.textSecondary}
+                />
+                <Text
+                  style={{
+                    fontSize: 11,
+                    fontWeight: '700',
+                    color: showCalendar ? colors.accent : colors.textSecondary,
+                  }}
+                >
+                  {showCalendar ? 'Hide Calendar' : 'Calendar'}
+                </Text>
+              </ScalePressable>
+            </View>
+
+            {loadingDates ? (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 4 }}>
+                <ActivityIndicator size="small" color={colors.accent} />
+                <Text style={{ fontSize: 12.5, color: colors.textMuted }}>
+                  Loading published exam dates…
+                </Text>
+              </View>
+            ) : serverOffline ? (
+              <View
+                style={[
+                  styles.alertBox,
+                  { backgroundColor: colors.dangerSoft, borderColor: colors.danger },
+                ]}
+              >
+                <Feather name="wifi-off" size={14} color={colors.danger} />
+                <Text style={{ flex: 1, fontSize: 12.5, fontWeight: '600', color: colors.danger }}>
+                  FindMySeat server unreachable right now. Tap refresh to retry.
+                </Text>
+              </View>
+            ) : examDates.length === 0 ? (
+              <View
+                style={[
+                  styles.alertBox,
+                  { backgroundColor: colors.warningSoft, borderColor: colors.warning },
+                ]}
+              >
+                <Feather name="clock" size={14} color={colors.warning} />
+                <Text style={{ flex: 1, fontSize: 12.5, fontWeight: '600', color: colors.warning }}>
+                  No exam dates published yet. You can still check a date on the calendar.
+                </Text>
+              </View>
+            ) : (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={{ gap: 8, paddingVertical: 2 }}
+              >
+                {examDates.map((iso) => {
+                  const active = selectedDate === iso;
+                  const { top, sub } = formatShortChip(iso);
+                  return (
+                    <ScalePressable
+                      key={iso}
+                      onPress={() => handleSelectDate(iso)}
+                      style={[
+                        styles.dateChip,
+                        {
+                          backgroundColor: active ? colors.accentBg : colors.elevated,
+                          borderColor: active ? colors.accent : colors.borderStrong,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 12.5,
+                          fontWeight: '800',
+                          color: active ? '#FFFFFF' : colors.textPrimary,
+                          fontVariant: ['tabular-nums'],
+                        }}
+                      >
+                        {top}
+                      </Text>
+                      {sub ? (
+                        <Text
+                          style={{
+                            fontSize: 10.5,
+                            fontWeight: '700',
+                            color: active ? '#FFFFFF' : colors.textMuted,
+                          }}
+                        >
+                          {sub}
+                        </Text>
+                      ) : null}
+                    </ScalePressable>
+                  );
+                })}
+              </ScrollView>
+            )}
+
+            {/* Expandable Month Calendar */}
+            {showCalendar ? (
+              <View
+                style={[
+                  styles.calCard,
+                  { backgroundColor: colors.elevated, borderColor: colors.borderStrong },
+                ]}
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <ScalePressable
+                    onPress={() =>
+                      setViewMonth((m) => new Date(m.getFullYear(), m.getMonth() - 1, 1))
+                    }
+                    style={[
+                      styles.refreshBtn,
+                      { backgroundColor: colors.surface, borderColor: colors.border },
+                    ]}
+                  >
+                    <Feather name="chevron-left" size={14} color={colors.textPrimary} />
+                  </ScalePressable>
+
+                  <Text style={{ fontSize: 13.5, fontWeight: '800', color: colors.textPrimary }}>
+                    {viewMonth.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
+                  </Text>
+
+                  <ScalePressable
+                    onPress={() =>
+                      setViewMonth((m) => new Date(m.getFullYear(), m.getMonth() + 1, 1))
+                    }
+                    style={[
+                      styles.refreshBtn,
+                      { backgroundColor: colors.surface, borderColor: colors.border },
+                    ]}
+                  >
+                    <Feather name="chevron-right" size={14} color={colors.textPrimary} />
+                  </ScalePressable>
+                </View>
+
+                <View style={{ flexDirection: 'row', gap: 4 }}>
+                  {WEEKDAYS.map((w) => (
+                    <View key={w} style={{ flex: 1, alignItems: 'center' }}>
+                      <Text style={{ fontSize: 10, fontWeight: '700', color: colors.textMuted }}>
+                        {w}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+
+                <View style={{ gap: 4 }}>
+                  {calendarWeeks.map((week, rIdx) => (
+                    <View key={`wk-${rIdx}`} style={{ flexDirection: 'row', gap: 4 }}>
+                      {week.map((iso, cIdx) => {
+                        if (!iso) {
+                          return <View key={`blank-${rIdx}-${cIdx}`} style={{ flex: 1, height: 34 }} />;
+                        }
+                        const isExamDay = examDateSet.has(iso);
+                        const isSelected = selectedDate === iso;
+                        const isToday = iso === todayIso;
+                        const dayNum = Number(iso.slice(-2));
+
+                        return (
+                          <ScalePressable
+                            key={iso}
+                            onPress={() => handleSelectDate(iso)}
+                            style={[
+                              styles.calDayCell,
+                              {
+                                backgroundColor: isSelected
+                                  ? colors.accentBg
+                                  : isExamDay
+                                    ? colors.accentSoft
+                                    : colors.surface,
+                                borderColor: isSelected || isExamDay
+                                  ? colors.accent
+                                  : isToday
+                                    ? colors.borderStrong
+                                    : colors.border,
+                              },
+                            ]}
+                          >
+                            <Text
+                              style={{
+                                fontSize: 12.5,
+                                fontWeight: isSelected || isExamDay ? '800' : '600',
+                                color: isSelected
+                                  ? '#FFFFFF'
+                                  : isExamDay
+                                    ? colors.accent
+                                    : colors.textSecondary,
+                                fontVariant: ['tabular-nums'],
+                              }}
+                            >
+                              {dayNum}
+                            </Text>
+                          </ScalePressable>
+                        );
+                      })}
+                    </View>
+                  ))}
+                </View>
+              </View>
+            ) : null}
+          </View>
+
           {/* Optional extra filters */}
           <ScalePressable
             onPress={() => setShowOptional((v) => !v)}
-            style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 2 }}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              paddingVertical: 2,
+            }}
           >
             <Text style={{ fontSize: 12, fontWeight: '700', color: colors.textMuted }}>
               Course, branch or semester (optional)
@@ -579,7 +805,15 @@ export function FindSeatPanel({ userDetails, availableWidth }: FindSeatPanelProp
                       : colors.accent
                 }
               />
-              <Text style={{ flex: 1, fontSize: 12.5, fontWeight: '600', color: colors.textPrimary, lineHeight: 18 }}>
+              <Text
+                style={{
+                  flex: 1,
+                  fontSize: 12.5,
+                  fontWeight: '600',
+                  color: colors.textPrimary,
+                  lineHeight: 18,
+                }}
+              >
                 {notice.text}
               </Text>
             </View>
@@ -587,7 +821,7 @@ export function FindSeatPanel({ userDetails, availableWidth }: FindSeatPanelProp
 
           <ScalePressable
             disabled={searching}
-            onPress={handleSearch}
+            onPress={() => runSearch()}
             style={[
               styles.searchBtn,
               { backgroundColor: colors.accentBg, opacity: searching ? 0.72 : 1 },
@@ -628,7 +862,6 @@ export function FindSeatPanel({ userDetails, availableWidth }: FindSeatPanelProp
                 </View>
               </View>
 
-              {/* 4-Step Route Grid */}
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
                 <View
                   style={[
@@ -639,10 +872,7 @@ export function FindSeatPanel({ userDetails, availableWidth }: FindSeatPanelProp
                   <Text style={{ fontSize: 10.5, fontWeight: '700', color: colors.textMuted }}>
                     BUILDING
                   </Text>
-                  <Text
-                    numberOfLines={2}
-                    style={{ fontSize: 16, fontWeight: '800', color: colors.textPrimary }}
-                  >
+                  <Text numberOfLines={2} style={{ fontSize: 16, fontWeight: '800', color: colors.textPrimary }}>
                     {result.building || '—'}
                   </Text>
                 </View>
@@ -656,10 +886,7 @@ export function FindSeatPanel({ userDetails, availableWidth }: FindSeatPanelProp
                   <Text style={{ fontSize: 10.5, fontWeight: '700', color: colors.textMuted }}>
                     FLOOR
                   </Text>
-                  <Text
-                    numberOfLines={2}
-                    style={{ fontSize: 16, fontWeight: '800', color: colors.textPrimary }}
-                  >
+                  <Text numberOfLines={2} style={{ fontSize: 16, fontWeight: '800', color: colors.textPrimary }}>
                     {result.floor || '—'}
                   </Text>
                 </View>
@@ -673,10 +900,7 @@ export function FindSeatPanel({ userDetails, availableWidth }: FindSeatPanelProp
                   <Text style={{ fontSize: 10.5, fontWeight: '700', color: colors.textMuted }}>
                     ROOM
                   </Text>
-                  <Text
-                    numberOfLines={2}
-                    style={{ fontSize: 16, fontWeight: '800', color: colors.textPrimary }}
-                  >
+                  <Text numberOfLines={2} style={{ fontSize: 16, fontWeight: '800', color: colors.textPrimary }}>
                     {result.room || '—'}
                   </Text>
                 </View>
@@ -690,16 +914,12 @@ export function FindSeatPanel({ userDetails, availableWidth }: FindSeatPanelProp
                   <Text style={{ fontSize: 10.5, fontWeight: '800', color: colors.accent }}>
                     SEAT NUMBER
                   </Text>
-                  <Text
-                    numberOfLines={2}
-                    style={{ fontSize: 17, fontWeight: '800', color: colors.textPrimary }}
-                  >
+                  <Text numberOfLines={2} style={{ fontSize: 17, fontWeight: '800', color: colors.textPrimary }}>
                     {result.seat || 'Not assigned'}
                   </Text>
                 </View>
               </View>
 
-              {/* Facts */}
               <View style={[styles.factsBox, { borderTopColor: colors.border }]}>
                 {[
                   { label: 'Exam', value: result.exam_name },
@@ -716,14 +936,7 @@ export function FindSeatPanel({ userDetails, availableWidth }: FindSeatPanelProp
                       <Text style={{ fontSize: 12, color: colors.textMuted, width: 82 }}>
                         {f.label}
                       </Text>
-                      <Text
-                        style={{
-                          flex: 1,
-                          fontSize: 12.5,
-                          fontWeight: '600',
-                          color: colors.textPrimary,
-                        }}
-                      >
+                      <Text style={{ flex: 1, fontSize: 12.5, fontWeight: '600', color: colors.textPrimary }}>
                         {f.value}
                       </Text>
                     </View>
@@ -757,23 +970,36 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  examPill: {
+  calToggleBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 11,
-    paddingVertical: 9,
-    borderRadius: 11,
+    gap: 5,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 8,
     borderWidth: 1,
   },
-  examOption: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 9,
-    paddingHorizontal: 11,
-    paddingVertical: 10,
+  dateChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
     borderRadius: 11,
     borderWidth: 1,
+    alignItems: 'center',
+    minWidth: 66,
+  },
+  calCard: {
+    borderRadius: 13,
+    borderWidth: 1,
+    padding: 10,
+    gap: 8,
+  },
+  calDayCell: {
+    flex: 1,
+    height: 34,
+    borderRadius: 8,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   inputWrap: {
     flexDirection: 'row',

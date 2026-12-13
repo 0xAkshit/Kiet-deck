@@ -133,6 +133,7 @@ export interface FindSeatBlock {
   block: number;
   rows: number;
   cols: number;
+  col_start?: number;
   col_gaps?: number[];
   row_gaps?: number[];
 }
@@ -164,6 +165,7 @@ export interface FindSeatResult {
 export interface FindSeatSearchResponse {
   status:
     | 'ok'
+    | 'no_exam'
     | 'need_exam'
     | 'need_more'
     | 'not_found'
