@@ -1,0 +1,13 @@
+node_modules/
+mobile/
+android-twa/
+cloudflare-worker/
+.agents/
+.git/
+.vercel/
+dist/
+.env
+.env.*
+*.apk
+*.keystore
+*.jks
