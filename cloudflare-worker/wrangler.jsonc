@@ -1,0 +1,20 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "kiet-deck-proxy",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-13",
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.01
+    }
+  },
+  "vars": {
+    "ALLOWED_ORIGINS": "https://kiet-deck.vercel.app,http://localhost:5173,http://127.0.0.1:5173"
+  }
+}

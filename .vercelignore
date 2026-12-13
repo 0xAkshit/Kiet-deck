@@ -4,4 +4,5 @@
 .vercel
 android-twa
 mobile
+cloudflare-worker
 skills-lock.json

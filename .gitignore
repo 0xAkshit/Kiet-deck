@@ -10,3 +10,4 @@ android-twa/app/build/
 android-twa/build-meta/
 android-twa/*.keystore
 android-twa/*.jks
+cloudflare-worker/.wrangler/

@@ -135,8 +135,10 @@ function emitAuthExpired() {
   authListeners.forEach((l) => l());
 }
 
+const CYBER_PROXY_BASE = (import.meta.env.VITE_CYBERVIDYA_PROXY_URL || '').replace(/\/+$/, '');
+
 const proxyClient = axios.create({
-  baseURL: '/api/cybervidya',
+  baseURL: `${CYBER_PROXY_BASE}/api/cybervidya`,
   timeout: 15000,
 });
 
@@ -174,7 +176,7 @@ function extractToken(data: any): string | null {
 }
 
 export async function loginWithCredentials(userName: string, password: string): Promise<LoginResult> {
-  const res = await axios.post('/api/auth/login', { userName, password }, { timeout: 15000 });
+  const res = await axios.post(`${CYBER_PROXY_BASE}/api/auth/login`, { userName, password }, { timeout: 15000 });
   const payload = res.data;
   const inner = payload?.data;
   const cookie = res.headers['x-cyber-cookie'];
@@ -211,7 +213,7 @@ export async function verifyLoginOtp(
   cookie?: string
 ): Promise<LoginResult> {
   const res = await axios.post(
-    '/api/auth/verify-otp',
+    `${CYBER_PROXY_BASE}/api/auth/verify-otp`,
     { otp, transactionId, cookie },
     { timeout: 15000 }
   );
@@ -229,7 +231,7 @@ export async function verifyLoginOtp(
 }
 
 export async function resendLoginOtp(transactionId: string): Promise<string> {
-  const res = await axios.post('/api/auth/regenerate-otp', { transactionId }, { timeout: 15000 });
+  const res = await axios.post(`${CYBER_PROXY_BASE}/api/auth/regenerate-otp`, { transactionId }, { timeout: 15000 });
   return res.data?.message || 'OTP resent.';
 }
 
@@ -323,7 +325,7 @@ export async function fetchAuthenticatedPhotoUrl(photoUrl: string): Promise<stri
   const uid = getAuthUid();
   if (!token || !photoUrl) return null;
   try {
-    const res = await axios.get('/api/profile-photo', {
+    const res = await axios.get(`${CYBER_PROXY_BASE}/api/profile-photo`, {
       params: { url: photoUrl },
       headers: { Authorization: token, ...(uid ? { UID: uid } : {}) },
       responseType: 'blob',
@@ -416,7 +418,7 @@ export async function downloadHallTicket(id: number, title: string): Promise<voi
   const token = getAuthToken();
   const uid = getAuthUid();
   if (!token) throw new Error('Not authenticated');
-  const res = await axios.get(`/api/hall-ticket/download/${id}`, {
+  const res = await axios.get(`${CYBER_PROXY_BASE}/api/hall-ticket/download/${id}`, {
     params: { title },
     headers: { Authorization: token, ...(uid ? { UID: uid } : {}) },
     responseType: 'blob',
